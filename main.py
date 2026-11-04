@@ -15,12 +15,12 @@ These are the API schema, they describe data sent and received from the frontend
 
 example you will a list of friends in the form of ORM, you convert them to Pydantic classes, which will automatically convert to JSON when sent to frontend
 
-schemes can be used for multiple functions e.g. "FriendData" can be used to send a list a friends or a list of friend requests. 
+schemes can be used for multiple functions e.g. "FriendData" can be used to send a list a friends or a list of friend requests back to the frontend
 
 
 
 """
-class UserScheme(BaseModel):
+class LoginSend(BaseModel):
     
     model_config = ConfigDict(from_attributes=True)
     # the above will help in converting from ORM class to Pydantic later
@@ -34,11 +34,18 @@ class UserScheme(BaseModel):
 
 
 
+
+class SingleUser(BaseModel):
+    #this class doesn't have model_config since i intend to use this scheme to send frontend data to backend, not the other way around
+    #must match name in the frontend. don't worry about this i will make sure they match. just use a convenient name if you are creating a scheme.
+    username:str
+   
+    
+
 class FriendData(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     username:str
     recipient:str
-    
 
 """
 End of API schema definitions
@@ -70,7 +77,7 @@ def getFriends(username:str, db: Session=Depends(makeSession) ):
     # this is an instruction to select all rows where the user is a sender/recipient for a friend request and the request is accepted i.e. status = 1
     # it also only selects the username and recipient columns
     # 
-    s = select(Friends).where((Friends.username==username or Friends.recipient ==username) and Friends.status == 1).options(
+    s = select(Friends).where(((Friends.username==username) | (Friends.recipient ==username)) & (Friends.status == 1)).options(
         load_only(Friends.username, Friends.recipient)
     )
 
@@ -91,5 +98,54 @@ def getFriends(username:str, db: Session=Depends(makeSession) ):
 
     return newls #return the value yipee. looks complicated at frist but really nothing crazy
 
+@api.post("sendFriendRequest/{username}")
+def addFriend(username:str, friend: SingleUser, db: Session=Depends(makeSession)): #username is grabbed from the url, the friend variable is automatically grabbed from the POST request 
+    # then converted to a list of "SingleUser objects"
+    #as a reminder data can be sent to a server via the url and via the POST body. POST used for more than just a piece of data, like lists
+
+    #check if already an existing friend request before adding a friend request
+    s = select(Friends).where((Friends.username==username) & (Friends.recipient == friend.username)  | (Friends.username==friend.username) & (Friends.recipient == username)).options(
+            load_only(Friends.username, Friends.recipient)
+        )
+    
+    ls = db.scalars(s).all()
+    if(len(ls) == 0):
+        #inserting objects is just creating the ORM object then adding it to the database ohyea
+
+        a = Friends(username, friend.username, 0)
+        db.add(a)
+        db.commit()
+        return True #post requests can also return data just like get requets. here i just return based on success of sending a friend requet
+    else:
+        return False
+    #already sent a request or invalid user or already friends!
+
+
+@api.post("acceptFriendRequest/{username}")
+def acceptFriend(username:str, recipient: SingleUser, db: Session=Depends(makeSession)): 
    
 
+    req = db.get(Friends, (username, recipient))
+
+    if req is not None:
+        req.status = 1
+        db.commit()
+    
+   
+
+
+@api.get("getIncomingRequests/{username}", response_model = list[FriendData]) 
+def getIncomingFriendRequests(username:str, db: Session=Depends(makeSession) ):
+    
+    s = select(Friends).where((Friends.recipient ==username)) & (Friends.status == 0).options(
+        load_only(Friends.username, Friends.recipient)
+    )
+
+    
+    ls = db.scalars(s).all()
+
+  
+    newls = [
+    FriendData.model_validate(friend) 
+     for friend in ls ] 
+    return newls 
