@@ -131,7 +131,16 @@ def acceptFriend(username:str, recipient: SingleUser, db: Session=Depends(makeSe
         req.status = 1
         db.commit()
     
+@api.post("denyFriendRequest/{username}")
+def denyFriend(username:str, recipient: SingleUser, db: Session=Depends(makeSession)): 
    
+
+    req = db.get(Friends, (username, recipient))
+
+    if req is not None:
+        if req.status == 0:
+            db.delete(req)
+            db.commit()
 
 
 @api.get("getIncomingRequests/{username}", response_model = list[FriendData]) 
