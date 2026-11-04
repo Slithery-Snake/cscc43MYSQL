@@ -1,19 +1,38 @@
+from  database import *;
 from fastapi.middleware.cors import CORSMiddleware
-import database
-from fastapi import FastAPI, Body
+
+from fastapi import FastAPI, Body, Depends
 from pydantic import BaseModel
 
 
 api = FastAPI()
 
+"""
+Starts of API schema definitions
+"""
+class UserScheme(BaseModel):
+    
+    user : str
+    password : str
+    class Config:
+        from_attributes = True
 
-class ProfessorScheme(BaseModel):
-    professorid:int
-    name: str
+class FriendResponse(BaseModel):
+    
+    friendName : str
     class Config:
         from_attributes = True
 
 
+class SendFriendData(BaseModel):
+    user:str
+    friend:str
+    class Config:
+            from_attributes = True
+
+"""
+End of API schema definitions
+"""
 api.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:8001"], 
@@ -22,25 +41,17 @@ api.add_middleware(
     allow_headers=["*"],
 )
 
-@api.get("/ftb")
-def frontToBackTest():
-
-    return database.GetProfs()
 
 
-@api.get("/profs", response_model=list[ProfessorScheme])
-def getProfs():
 
-    grab = database.GetProfs()
+
+
+
+
+@api.get("getFriends/{username}", response_model = list[FriendResponse])
+def getFriends(username:str, db: Session=Depends(makeSession) ):
     
-    return grab
-
-@api.post("/makeprofs")
-def sendProfs(data: ProfessorScheme = Body(...)):
-    print(data.name)
-    database.MakeProf(data.name)
-
+    s = select(Friends.username,Friends.recipient).where((Friends.username==username or Friends.recipient ==username) and Friends.status == 1)
+    return db.scalars(s).all()
    
 
-# uvicorn main:api --reload --host 127.0.0.1 --port 8000
-# python -m http.server --cgi 8001
