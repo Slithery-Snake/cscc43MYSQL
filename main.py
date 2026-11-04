@@ -1,34 +1,44 @@
 from  database import *;
-from fastapi.middleware.cors import CORSMiddleware
+
 
 from fastapi import FastAPI, Body, Depends
-from pydantic import BaseModel
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, ConfigDict
 
 
 api = FastAPI()
 
 """
 Starts of API schema definitions
+
+These are the API schema, they describe data sent and received from the frontend to the backend and vice versa
+
+example you will a list of friends in the form of ORM, you convert them to Pydantic classes, which will automatically convert to JSON when sent to frontend
+
+schemes can be used for multiple functions e.g. "FriendData" can be used to send a list a friends or a list of friend requests. 
+
+
+
 """
 class UserScheme(BaseModel):
     
-    user : str
+    model_config = ConfigDict(from_attributes=True)
+    # the above will help in converting from ORM class to Pydantic later
+
+    #the variable names should match the variable names in the ORM model which you are trying to capture
+
+
+    usename : str
     password : str
-    class Config:
-        from_attributes = True
+   
 
-class FriendResponse(BaseModel):
+
+
+class FriendData(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    username:str
+    recipient:str
     
-    friendName : str
-    class Config:
-        from_attributes = True
-
-
-class SendFriendData(BaseModel):
-    user:str
-    friend:str
-    class Config:
-            from_attributes = True
 
 """
 End of API schema definitions
@@ -46,12 +56,40 @@ api.add_middleware(
 
 
 
+#THE BELOW FUNCTION USES THE ORM (to database operations with pure python) You can use pure sql as well.
 
-
-@api.get("getFriends/{username}", response_model = list[FriendResponse])
+#
+#when you need to distinguish users, do the below. in real life this is stupid but we dont care
+#basically, a user's browsier will identify themselves though just sending its username, we capture that variable through {username}
+#this is a bad design cuz a bad actor can just fake being another user by changing the username in the url, but i don't think this matters since this is a database course not a cybersecurity course
+@api.get("getFriends/{username}", response_model = list[FriendData]) #response model just says how will the data look when returned to the frontend
 def getFriends(username:str, db: Session=Depends(makeSession) ):
-    
-    s = select(Friends.username,Friends.recipient).where((Friends.username==username or Friends.recipient ==username) and Friends.status == 1)
-    return db.scalars(s).all()
+    #most if not all functions should include the above variable which is db: Session=Depends(makeSession)
+    # what this does is assign db a session by calling makeSession(). a session lets you do actual operations on the database SEE BELOW
+
+    # this is an instruction to select all rows where the user is a sender/recipient for a friend request and the request is accepted i.e. status = 1
+    # it also only selects the username and recipient columns
+    # 
+    s = select(Friends).where((Friends.username==username or Friends.recipient ==username) and Friends.status == 1).options(
+        load_only(Friends.username, Friends.recipient)
+    )
+
+    #scalars just executes the selection defined above unpacks the result into a list of "Friends" objects defined in database.py
+    #all gets all rows that the selection calcualted as opposed to .one() which just returns the first row
+    #note that the "Friends" objects containts all data about the friends table:username, recipient, status
+    #but we only selected username/recipient in the above
+    #according to my good friend google, its just uninitiliazed, but if you try to access it, the library will make a call to get the actual value from the database
+
+    #so now we just have a list of "Friends" objects, which we can use to display a list of friends
+    ls = db.scalars(s).all()
+
+    #convert to pydantic objects
+    newls = [
+    FriendData.model_validate(friend) 
+     for friend in ls ] # for every ORM object in ls, convert it to a Pydantic obj (my pydnatic class exludes status about friends)
+    #need to convert to pydantic cuz pydantic is converted to JSON when i return the list to the frontend (see response_model above)
+
+    return newls #return the value yipee. looks complicated at frist but really nothing crazy
+
    
 
