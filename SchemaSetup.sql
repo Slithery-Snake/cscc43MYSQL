@@ -33,7 +33,7 @@ CREATE TABLE IF NOT EXISTS portfolios (
 CREATE TABLE IF NOT EXISTS stocklists (
     sid INT AUTO_INCREMENT,
     owner VARCHAR(25),
-    is_public BOOL,
+    is_public BOOLEAN,
     PRIMARY KEY(sid,owner),
 
     FOREIGN KEY(owner) REFERENCES tableUsers(username)
@@ -57,7 +57,7 @@ CREATE TABLE IF NOT EXISTS sharedWith (
     friend VARCHAR(25),
     FOREIGN KEY (friend) REFERENCES tableUsers(username),
     FOREIGN KEY (sid,owner) REFERENCES stocklists(sid,owner),
-    PRIMARY KEY(sid,owner,friend)
+    PRIMARY KEY(owner, sid,friend)
 
 
 );

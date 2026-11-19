@@ -11,7 +11,7 @@ from sqlalchemy import (
     select,
     ForeignKeyConstraint,
     and_,
-    or_
+    or_,Text
 )
 from sqlalchemy.orm import (
     DeclarativeBase,
@@ -123,6 +123,57 @@ class SharedWith(Base):
         ),
     )
 
+
+class Reviews(Base):
+    __tablename__ = "reviews"
+
+    owner: Mapped[str] = mapped_column(String(25), primary_key=True)
+    sid: Mapped[int] = mapped_column(Integer, primary_key=True)
+    author: Mapped[str] = mapped_column(
+        String(25),
+        ForeignKey("tableUsers.username"),
+        primary_key=True
+    )
+    text: Mapped[str] = mapped_column(Text)
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["sid", "owner"],
+            ["stocklists.sid", "stocklists.owner"]
+        ),
+    )
+
+
+class Stock(Base):
+    __tablename__ = "stock"
+
+    symbol: Mapped[str] = mapped_column(String(8), primary_key=True)
+
+    history: Mapped[list["StockHistory"]] = relationship(
+        back_populates="stock"
+    )
+
+
+class StockHistory(Base):
+    __tablename__ = "stockHistory"
+
+    symbol: Mapped[str] = mapped_column(
+        String(8),
+        ForeignKey("stock.symbol"),
+        primary_key=True
+    )
+
+    time: Mapped[str] = mapped_column(String(30), primary_key=True)
+
+    open: Mapped[float] = mapped_column(Float)
+    high: Mapped[float] = mapped_column(Float)
+    low: Mapped[float] = mapped_column(Float)
+    close: Mapped[float] = mapped_column(Float)
+    volume: Mapped[int] = mapped_column(Integer)
+
+    stock: Mapped["Stock"] = relationship(
+        back_populates="history"
+    )
 
 """
 End of ORM table definitoins

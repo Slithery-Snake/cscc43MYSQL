@@ -65,8 +65,12 @@ class StockListShare(BaseModel):
     username:str
     recipient:str
 
-
-
+class ReviewAttempt(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    owner: str
+    sid:int
+    author:str
+    text:str
 
 """
 End of API schema definitions
@@ -176,8 +180,8 @@ def getIncomingFriendRequests(username:str, db: Session=Depends(makeSession) ):
 
   
     newls = [
-    FriendData.model_validate(friend) 
-     for friend in ls ] 
+    FriendData.model_validate(item) 
+     for item in ls ] 
     return newls 
 
 
@@ -217,7 +221,7 @@ def createStockList( username:str,db: Session=Depends(makeSession)):
     db.add(sl)
     db.commit(sl)
 
-#STILL NEED MORE CLEANUP
+#STILL NEED MORE CLEANUP, UNFINISHED
 @api.post("delteStockList/{username}")
 def deleteStocklist(username:str, data:StockPort ,db: Session=Depends(makeSession)): 
    
@@ -282,9 +286,49 @@ def getSharedStockLists(username:str, db: Session=Depends(makeSession) ):
     ls = db.scalars(s).all()
 
     newls = [
-    StockPort.model_validate(friend) 
-     for friend in ls ]
+    StockPort.model_validate(item) 
+     for item in ls ]
     return newls
+
+@api.get("getPublicStockLists/{username}", response_model = list[StockPort])
+def getPublicStockLists(username:str, db: Session=Depends(makeSession) ):
+
+    s = select(StockLists).where(and_(StockLists.is_public == True,StockLists.owner !=username))
+    ls = db.scalars(s).all()
+
+    newls = [
+    StockPort.model_validate(item) 
+     for item in ls ]
+    return 
+
+@api.post("leaveAReview/{username}")
+def leaveReview(username:str, data:ReviewAttempt, db: Session=Depends(makeSession) ):
+
+    ch1 = db.get(SharedWith(data.sid,data.owner,data.author))
+    if ch1 is not None:
+        toAdd = Reviews(data.owner, data.sid,data.author,data.text)
+        db.add(toAdd)
+        db.commit()
+
+@api.post("deleteAReview/{username}")
+def deleteReview(username:str, data:ReviewAttempt, db: Session=Depends(makeSession) ):
+
+    ch1 = db.get(SharedWith(data.sid,data.owner,data.author))
+    if ch1 is not None:
+        toDel = db.get(Reviews,(data.owner, data.sid,data.author,data.text))
+        db.delete(toDel)
+        db.commit()
+
+@api.get("getMyReviews/{username}", response_model=list[ReviewAttempt])
+def myReviews(username:str, db: Session=Depends(makeSession) ):
+
+    s = select(Reviews).where(Reviews.author == username)
+    ls = db.scalars(s).all()
+    newls = [
+    ReviewAttempt.model_validate(item) 
+     for item in ls ]
+    return 
+
 
 
 @api.post("createPortfolio/{username}")
@@ -293,7 +337,7 @@ def createPortfolio( username:str,db: Session=Depends(makeSession)):
     db.add(sl)
     db.commit(sl)
 
-#STILL NEED MORE CLEANUP
+#STILL NEED MORE CLEANUP, UNFINISHED
 @api.post("deltePortfolio/{username}")
 def delete(username:str, id:int ,db: Session=Depends(makeSession)): 
    
@@ -306,3 +350,14 @@ def delete(username:str, id:int ,db: Session=Depends(makeSession)):
         return True
     return False
 
+#unfinshed, still need beta + variance
+@api.post("compileStock")
+def compileStock(db: Session=Depends(makeSession)):
+    s = select(StockHistory.symbol).distinct()
+    ls = db.scalars(s).all()
+    for item in ls:
+        ch = db.get(Stock,item)
+        if ch is None:
+            toAdd = Stock(item)
+            db.add(toAdd)
+            db.commit()
