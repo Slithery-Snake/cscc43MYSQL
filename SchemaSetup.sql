@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS portfolios (
     owner VARCHAR(25),
     cash INT,
     PRIMARY KEY(pid,owner)
+    FOREIGN KEY(owner) REFERENCES tableUsers(username)
 
 );
 
@@ -33,8 +34,9 @@ CREATE TABLE IF NOT EXISTS stocklists (
     sid INT AUTO_INCREMENT,
     owner VARCHAR(25),
     is_public BOOL,
-    PRIMARY KEY(sid,owner)
+    PRIMARY KEY(sid,owner),
 
+    FOREIGN KEY(owner) REFERENCES tableUsers(username)
 );
 
 CREATE TABLE IF NOT EXISTS reviews (
@@ -69,24 +71,24 @@ CREATE TABLE IF NOT EXISTS stock (
 CREATE TABLE IF NOT EXISTS stockHistory(
     symbol VARCHAR(8),
     time VARCHAR(30),
-    open DOUBLE,
-    high DOUBLE,
-    low DOUBLE,
-    close DOUBLE,
+    open REAL,
+    high REAL,
+    low REAL,
+    close REAL,
     volume INT,
 
     FOREIGN KEY (symbol) REFERENCES stock(symbol),
     PRIMARY KEY (symbol,time)
 );
 
-CREATE TABLE IF NOT EXISTS storedInProtofolio (
+CREATE TABLE IF NOT EXISTS storedInPortofolio (
     pid INT,
     owner VARCHAR(25),
     symbol varCHAR(8),
     shares INT,
     FOREIGN KEY (pid,owner) REFERENCES portfolios(pid,owner),
     FOREIGN KEY (symbol) REFERENCES stock(symbol),
-    PRIMARY KEY(pid,symbol,owner)
+    PRIMARY KEY(owner,pid,symbol)
 
 
 );
@@ -98,7 +100,7 @@ CREATE TABLE IF NOT EXISTS storedInStocklist (
     shares INT,
     FOREIGN KEY (sid,owner) REFERENCES stocklists(sid,owner),
     FOREIGN KEY (symbol) REFERENCES stock(symbol),
-    PRIMARY KEY(sid,symbol,owner)
+    PRIMARY KEY(owner, sid,symbol)
 
 
 );

@@ -3,7 +3,7 @@ from  database import *;
 
 from fastapi import FastAPI, Body, Depends
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, AliasChoices, Field
 
 
 api = FastAPI()
@@ -22,13 +22,13 @@ schemes can be used for multiple functions e.g. "FriendData" can be used to send
 """
 class LoginSend(BaseModel):
     
-    model_config = ConfigDict(from_attributes=True)
+    
     # the above will help in converting from ORM class to Pydantic later
 
     #the variable names should match the variable names in the ORM model which you are trying to capture
 
 
-    usename : str
+    username : str
     password : str
    
 
@@ -46,6 +46,27 @@ class FriendData(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     username:str
     recipient:str
+
+class StockPort(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id:str = Field(validation_alias=AliasChoices("pid", "sid"))
+    username:str
+
+class StockAddRem(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id:str = Field(validation_alias=AliasChoices("pid", "sid"))
+    username:str
+    symbol :str
+    shares: int
+    
+class StockListShare(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id:str = Field(validation_alias=AliasChoices("pid", "sid"))
+    username:str
+    recipient:str
+
+
+
 
 """
 End of API schema definitions
@@ -125,7 +146,7 @@ def addFriend(username:str, friend: SingleUser, db: Session=Depends(makeSession)
 def acceptFriend(username:str, recipient: SingleUser, db: Session=Depends(makeSession)): 
    
 
-    req = db.get(Friends, (username, recipient))
+    req = db.get(Friends, (username, recipient.username))
 
     if req is not None:
         req.status = 1
@@ -135,7 +156,7 @@ def acceptFriend(username:str, recipient: SingleUser, db: Session=Depends(makeSe
 def denyFriend(username:str, recipient: SingleUser, db: Session=Depends(makeSession)): 
    
 
-    req = db.get(Friends, (username, recipient))
+    req = db.get(Friends, (username, recipient.username))
 
     if req is not None:
         if req.status == 0:
@@ -146,7 +167,7 @@ def denyFriend(username:str, recipient: SingleUser, db: Session=Depends(makeSess
 @api.get("getIncomingRequests/{username}", response_model = list[FriendData]) 
 def getIncomingFriendRequests(username:str, db: Session=Depends(makeSession) ):
     
-    s = select(Friends).where((Friends.recipient ==username)) & (Friends.status == 0).options(
+    s = select(Friends).where((Friends.recipient ==username) & (Friends.status == 0)).options(
         load_only(Friends.username, Friends.recipient)
     )
 
@@ -158,3 +179,130 @@ def getIncomingFriendRequests(username:str, db: Session=Depends(makeSession) ):
     FriendData.model_validate(friend) 
      for friend in ls ] 
     return newls 
+
+
+#UNFINSIHED, more cleanup for later
+@api.post("removeFriend/{username}") 
+def removeFriend(username:str, recipient: SingleUser, db: Session=Depends(makeSession) ):
+    req = db.get(Friends, (username, recipient.username))
+    
+    if req is not None:
+        if req.status == 1:
+            db.delete(req)
+            db.commit()
+            return True
+    return False
+
+@api.post("createUser")
+def createUser(data:LoginSend, db: Session=Depends(makeSession)):
+    req = db.get(Users, (data.usename))
+    if req is None:
+        u = Users(data.username,data.password)
+        db.add(u)
+        db.commit()
+        return True
+    return False
+
+
+@api.post("validateUser")
+def validateUser(data:LoginSend, db: Session=Depends(makeSession)):
+    req = db.get(Users, (data.username))
+    if req is not None and req.password == data.password:
+        return True
+    return False
+
+@api.post("createStocklist/{username}")
+def createStockList( username:str,db: Session=Depends(makeSession)):
+    sl =  StockLists(owner=username,is_public = True)
+    db.add(sl)
+    db.commit(sl)
+
+#STILL NEED MORE CLEANUP
+@api.post("delteStockList/{username}")
+def deleteStocklist(username:str, data:StockPort ,db: Session=Depends(makeSession)): 
+   
+
+    req = db.get(StockLists, (username, data.id))
+    if req is not None:
+        db.delete(req)
+        db.commit()
+        return True
+    return False
+ 
+@api.post("changeShareStockList/{username}/{ast}")
+def changeShareStocklist( username:str, add:int ,data:StockAddRem,db: Session=Depends(makeSession)):
+    req = db.get(StockLists, (username, data.id))
+    if req is not None:
+        isAlrIn = db.get(StoredInStocklist, (data.id, data.symbol,username))
+        if isAlrIn is None:
+            if add == 1:
+                toAdd = StoredInStocklist(data.id,data.username,data.symbol,data.shares)
+                db.add(toAdd)
+                db.commit()
+            else:
+                return False
+        else:
+            if add == 1:
+                isAlrIn.shares += data.shares
+                db.commit()
+            else:
+                temp = isAlrIn.shares - data.shares
+                if temp > 0:
+                    isAlrIn.shares = temp
+                    db.commit()
+                else:
+                    db.delet(isAlrIn)
+                    db.commit()
+        return True
+    return False
+
+def checkIsFriend(person:str, otherPerson:str, db:Session):
+    s = select(Friends).where(((Friends.username==person) & (Friends.recipient == otherPerson)  | (Friends.username==otherPerson) & (Friends.recipient == person)) & (Friends.status == 1)
+                                   )
+    ls = db.scalars(s).all()
+    return len(ls) > 0
+
+@api.post("shareStockList/{username}")
+def shareStockList(username:str, data:StockListShare, db: Session=Depends(makeSession)):
+    isFr = checkIsFriend(username,data.recipient)
+    #verify friend    
+    req = db.get(SharedWith, (data.id, username, data.recipient))
+    if(req is None & isFr):
+        sh = SharedWith(data.id, username,data.recipient)
+        db.add(sh)
+        db.commit()
+        return True
+    return False
+
+@api.get("getSharedStockLists/{username}", response_model = list[StockPort])
+def getSharedStockLists(username:str, db: Session=Depends(makeSession) ):
+
+    sharedMe = select(SharedWith).where(SharedWith.friend == username)
+    s = select(StockLists).join(sharedMe, and_(StockLists.owner == sharedMe.owner,StockLists.sid == sharedMe.sid))
+    ls = db.scalars(s).all()
+
+    newls = [
+    StockPort.model_validate(friend) 
+     for friend in ls ]
+    return newls
+
+
+@api.post("createPortfolio/{username}")
+def createPortfolio( username:str,db: Session=Depends(makeSession)):
+    sl =  Portolios(owner=username,is_public = True)
+    db.add(sl)
+    db.commit(sl)
+
+#STILL NEED MORE CLEANUP
+@api.post("deltePortfolio/{username}")
+def delete(username:str, id:int ,db: Session=Depends(makeSession)): 
+   
+
+    req = db.get(Portolios, (username, id))
+    
+    if req is not None:
+        db.delete(req)
+        db.commit()
+        return True
+    return False
+
