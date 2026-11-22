@@ -64,13 +64,15 @@ CREATE TABLE IF NOT EXISTS sharedWith (
 
 CREATE TABLE IF NOT EXISTS stock (
     symbol VARCHAR(8),
+    beta REAL,
+    variance REAL,
     PRIMARY KEY(symbol)
 
 );
 
-CREATE TABLE IF NOT EXISTS stockHistory(
+CREATE TABLE IF NOT EXISTS stockReadOnlyHistory(
     symbol VARCHAR(8),
-    time VARCHAR(30),
+    time DATE,
     open REAL,
     high REAL,
     low REAL,
@@ -79,6 +81,36 @@ CREATE TABLE IF NOT EXISTS stockHistory(
 
     FOREIGN KEY (symbol) REFERENCES stock(symbol),
     PRIMARY KEY (symbol,time)
+);
+
+CREATE TABLE IF NOT EXISTS stockHistory(
+    symbol VARCHAR(8),
+    time DATE,
+    open REAL,
+    high REAL,
+    low REAL,
+    close REAL,
+    volume INT,
+
+    FOREIGN KEY (symbol) REFERENCES stock(symbol),
+    PRIMARY KEY (symbol,time)
+);
+
+
+CREATE TABLE IF NOT EXISTS portTransaction (
+
+    pid INT,
+    owner VARCHAR(25),
+    symbol varCHAR(8),
+    shares INT,
+    cost REAL,
+    isPurchase BOOLEAN,
+    time DATE,
+    FOREIGN KEY (pid,owner) REFERENCES portfolios(pid,owner),
+    FOREIGN KEY (symbol) REFERENCES stock(symbol),
+    PRIMARY KEY(owner,pid,symbol, time)
+
+
 );
 
 CREATE TABLE IF NOT EXISTS storedInPortofolio (

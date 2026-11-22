@@ -1,5 +1,5 @@
 import sqlalchemy
-
+from datetime import date
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy import (
     create_engine,
@@ -11,7 +11,8 @@ from sqlalchemy import (
     select,
     ForeignKeyConstraint,
     and_,
-    or_,Text
+    or_,Text,Float,DATE,
+    func,union_all
 )
 from sqlalchemy.orm import (
     DeclarativeBase,
@@ -20,7 +21,7 @@ from sqlalchemy.orm import (
     mapped_column,
     Mapped,
     Session,
-    load_only,
+    load_only, aliased
 )
 
 USER = "ROOT"
@@ -29,7 +30,7 @@ HOST = "localhost"
 PORT = "3306"
 DATABASE = "csc43table"
 # replace user and password with ur own credentials which you will create when downloading mysql
-DATABASE_URL = f"postgresql://{USERNAME}:{PASSWORD}@{HOST}:{PORT}/{DATABASE}"
+DATABASE_URL = f"postgresql://{USER}:{PASSWORD}@{HOST}:{PORT}/{DATABASE}"
 
 """
 Start of ORM table definitions
@@ -82,7 +83,7 @@ class StockLists(Base):
     __table_args__ = (ForeignKeyConstraint(["owner"], ["tableUsers.username"]),)
 
 
-class Portolios(Base):
+class Portfolios(Base):
     __tablename__ = "portfolios"
 
     pid: Mapped[int] = mapped_column(Integer, autoincrement=True, primary_key=True)
@@ -90,6 +91,53 @@ class Portolios(Base):
     cash: Mapped[int] = mapped_column(Integer)
 
     __table_args__ = (ForeignKeyConstraint(["owner"], ["tableUsers.username"]),)
+
+
+class PortTransaction(Base):
+    __tablename__ = "portTransaction"
+
+    owner: Mapped[str] = mapped_column(String(25), primary_key=True)
+    pid: Mapped[int] = mapped_column(Integer, primary_key=True)
+    symbol: Mapped[str] = mapped_column(
+        String(8),
+        ForeignKey("stock.symbol"),
+        primary_key=True
+    )
+    time: Mapped[date] = mapped_column(
+        DATE,
+        primary_key=True
+    )
+
+    shares: Mapped[int] = mapped_column(Integer)
+    cost: Mapped[float] = mapped_column(Float)
+    isPurchase: Mapped[bool] = mapped_column(bool)
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["pid", "owner"],
+            ["portfolios.pid", "portfolios.owner"]
+        ),
+    )
+
+class StoredInPortfolio(Base):
+    __tablename__ = "storedInPortofolio"
+
+    owner: Mapped[str] = mapped_column(String(25), primary_key=True)
+    pid: Mapped[int] = mapped_column(Integer, primary_key=True)
+    symbol: Mapped[str] = mapped_column(
+        String(8),
+        ForeignKey("stock.symbol"),
+        primary_key=True
+    )
+
+    shares: Mapped[int] = mapped_column(Integer)
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["pid", "owner"],
+            ["portfolios.pid", "portfolios.owner"]
+        ),
+    )
 
 
 class StoredInStocklist(Base):
@@ -149,9 +197,7 @@ class Stock(Base):
 
     symbol: Mapped[str] = mapped_column(String(8), primary_key=True)
 
-    history: Mapped[list["StockHistory"]] = relationship(
-        back_populates="stock"
-    )
+   
 
 
 class StockHistory(Base):
@@ -162,7 +208,6 @@ class StockHistory(Base):
         ForeignKey("stock.symbol"),
         primary_key=True
     )
-
     time: Mapped[str] = mapped_column(String(30), primary_key=True)
 
     open: Mapped[float] = mapped_column(Float)
@@ -171,9 +216,35 @@ class StockHistory(Base):
     close: Mapped[float] = mapped_column(Float)
     volume: Mapped[int] = mapped_column(Integer)
 
-    stock: Mapped["Stock"] = relationship(
-        back_populates="history"
+class Stock(Base):
+    __tablename__ = "stock"
+
+    symbol: Mapped[str] = mapped_column(String(8), primary_key=True)
+    beta: Mapped[float] = mapped_column(Float)
+    variance: Mapped[float] = mapped_column(Float)
+
+class StockHistoryBase:
+    symbol: Mapped[str] = mapped_column(
+        String(8),
+        ForeignKey("stock.symbol"),
+        primary_key=True
     )
+
+    time: Mapped[date] = mapped_column(DATE, primary_key=True)
+
+    open: Mapped[float] = mapped_column(Float)
+    high: Mapped[float] = mapped_column(Float)
+    low: Mapped[float] = mapped_column(Float)
+    close: Mapped[float] = mapped_column(Float)
+    volume: Mapped[int] = mapped_column(Integer)
+
+class StockHistory(StockHistoryBase, Base):
+    __tablename__ = "stockHistory"
+
+
+class StockReadOnlyHistory(StockHistoryBase, Base):
+    __tablename__ = "stockReadOnlyHistory"
+    
 
 """
 End of ORM table definitoins
