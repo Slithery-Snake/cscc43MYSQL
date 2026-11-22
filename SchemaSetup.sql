@@ -66,6 +66,9 @@ CREATE TABLE IF NOT EXISTS stock (
     symbol VARCHAR(8),
     beta REAL,
     variance REAL,
+    dirty BOOLEAN,
+    startTimeCache DATE,
+    endTimeCache DATE,
     PRIMARY KEY(symbol)
 
 );
@@ -113,6 +116,23 @@ CREATE TABLE IF NOT EXISTS portTransaction (
 
 );
 
+CREATE TABLE IF NOT EXISTS cachedInPortofolio (
+    id INT,
+    BOOLEAN isFolio,
+    owner VARCHAR(25),
+    symbol1 varCHAR(8),
+    symbol2 varChar(8),
+    startTimeCache DATE,
+    endTimeCache Date,
+    dirty BOOLEAN,
+    covariance REAL,
+
+    FOREIGN KEY (owner) REFERENCES portfolios(owner),
+    FOREIGN KEY (symbol1) REFERENCES stock(symbol),
+    FOREIGN KEY (symbol2) REFERENCES stock(symbol),
+
+    PRIMARY KEY(owner,pid,isFolio,symbol1,symbol2)
+);
 CREATE TABLE IF NOT EXISTS storedInPortofolio (
     pid INT,
     owner VARCHAR(25),

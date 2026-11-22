@@ -107,11 +107,23 @@ class StockStatRequest(BaseModel):
     startDate: date
     endDate: date
 
+class CovRquest(BaseModel):
+    isPort:bool
+    id:int
+    symbol: str
+    time: date
+    startDate: date
+    endDate: date
+
 
 class VarianceBetaResponse(BaseModel):
     variance: float
     beta: float
+class CovarianceResponse(BaseModel):
+    symbol1:str
+    symbol2:str
 
+    cov:float
 
 """
 End of API schema definitions
@@ -296,6 +308,8 @@ def deleteStocklist(username: str, data: StockPort, db: Session = Depends(makeSe
         delShared = delete(SharedWith).where( and_(SharedWith.owner ==username, SharedWith.sid == data.id ))
         delReview = delete(Reviews).where(and_(Reviews.owner == username, Reviews.sid == data.id))
         delStoredIn = delete(StoredInStocklist).where(and_(StoredInStocklist.sid == data.id, StoredInStocklist.owner == username ))
+        delCacheStock = delete(CachedInWhat).where(and_(CachedInWhat.isFolio == False),CachedInWhat.id == data.id,CachedInWhat.owner == username )
+        db.execute(delCacheStock)
         db.execute(delShared)
         db.execute(delReview)
         db.execute(delStoredIn)
@@ -439,8 +453,11 @@ def delete(username: str, id: int, db: Session = Depends(makeSession)):
         db.delete(req)
         db.commit()
         delStoredIn = delete(StoredInPortfolio).where(and_(StoredInPortfolio.sid == id, StoredInPortfolio.owner == username ))
+        delCacheStock = delete(CachedInWhat).where(and_(CachedInWhat.isFolio == True),CachedInWhat.id == data.id,CachedInWhat.owner == username )
+        db.execute(delCacheStock)
         db.execute(delStoredIn)
         db.commit()
+
         return True
     return False
 
@@ -517,6 +534,10 @@ def addNewStockHistory(data: StockHistoryScheme, db: Session = Depends(makeSessi
     if over is not None:
         db.delete(over)
     db.add(toAdd)
+    stockDirty = db.get(Stock,(data.symbol))
+    stockDirty.dirty = True
+    covDirtyDel = delete(CachedInWhat).where(or_(CachedInWhat.symbol1 == data.symbol, CachedInWhat.symbol2 == data.symbol ))
+    db.execute(covDirtyDel)
     db.commit()
 
 
@@ -579,6 +600,10 @@ def getMarketVariance(data: StockStatRequest, db: Session):
 # must disclose that I had LLM assist in debugging and learning about lag
 @api.post("variationAndBeta", response_model=VarianceBetaResponse)
 def getVariationAndBeta(data: StockStatRequest, db: Session = Depends(makeSession)):
+    cacheTry = db.get(Stock,data.symbol )
+    if cacheTry.dirty == False and cacheTry.startTimeCache == data.startDate and cacheTry.endTimeCache == data.endDate:
+        cacheRet = VarianceBetaResponse(cacheTry.variance,cacheTry.beta)
+        return cacheRet
     history = union(
         select(StockHistory.symbol, StockHistory.time, StockHistory.close),
         select(
@@ -635,5 +660,94 @@ def getVariationAndBeta(data: StockStatRequest, db: Session = Depends(makeSessio
     stock_variance, market_variance, covariance = db.execute(stats).one()
 
     beta = covariance / market_variance
-
+    cacheTry.dirty = False
+    cacheTry.variance = stock_variance
+    cacheTry.beta = beta
+    db.commit()
     return VarianceBetaResponse(stock_variance, beta)
+@api.post("matrix/{username}", response_model=list[CovarianceResponse])
+def getCovMatrix(username:str, data: CovRquest, db: Session = Depends(makeSession)):
+    result : list[CovarianceResponse] = []
+    if data.isPort:
+        uniqStock = select(StoredInPortfolio.symbol).distinct().where(and_(StoredInPortfolio.owner ==username,StoredInPortfolio.pid == data.id))
+    else: 
+        uniqStock = select(StoredInStocklist.symbol).distinct().where(and_(StoredInStocklist.owner ==username,StoredInStocklist.sid == data.id))
+        ls = db.scalars(uniqStock).all()
+
+    history = union(
+                select(StockHistory.symbol, StockHistory.time, StockHistory.close),
+                select(
+                    StockReadOnlyHistory.symbol,
+                    StockReadOnlyHistory.time,
+                    StockReadOnlyHistory.close,
+                ),
+            ).subquery()
+        
+    previous_close = func.lag(history.c.close).over(
+                partition_by=history.c.symbol, order_by=history.c.time
+            )
+    
+    returns = select(
+                history.c.symbol,
+                history.c.time,
+                ((history.c.close / previous_close) - 1).label("stock_return"),
+            ).subquery()
+        
+    market_returns = (
+                select(returns.c.time, func.avg(returns.c.stock_return).label("market_return"))
+                .where(
+                    returns.c.time.between(data.startDate, data.endDate),
+                    returns.c.stock_return.is_not(None),
+                )
+                .group_by(returns.c.time)
+                .subquery()
+            )
+    for item in ls:
+        cacheTry = db.get(CachedInWhat,(data.id, data.isPort,username, data.symbol, item ))
+        if cacheTry is not None and cacheTry.dirty == False and cacheTry.startTimeCache == data.startDate and cacheTry.endTimeCache == data.endDate:
+            toAdd = CovarianceResponse(cacheTry.covariance,cacheTry.symbol1,cacheTry.symbol2)
+    
+        #sym1
+        stock_returns1 = (
+                    select(returns.c.time, returns.c.stock_return)
+                    .where(
+                        returns.c.symbol == data.symbol,
+                        returns.c.time.between(data.startDate, data.endDate),
+                        returns.c.stock_return.is_not(None),
+                    )
+                    .subquery()
+                )
+            #symb2
+        stock_returns2 = (
+                    select(returns.c.time, returns.c.stock_return)
+                    .where(
+                        returns.c.symbol == item,
+                        returns.c.time.between(data.startDate, data.endDate),
+                        returns.c.stock_return.is_not(None),
+                    )
+                    .subquery()
+                )
+        
+        paired = (
+            select(stock_returns1.c.stock_return, stock_returns2.c.market_return)
+            .join(stock_returns1, stock_returns2.c.time == stock_returns1.c.time)
+            .subquery()
+        )
+    
+        stats = select(
+            func.covar_samp(paired.c.stock_return1, paired.c.stock_returns2),
+        )
+    
+        covariance = db.execute(stats).one()
+        if cacheTry is not None:
+            cacheTry.dirty = False
+            cacheTry.startTimeCache = data.startDate
+            cacheTry.endTimeCache = data.endDate
+            cacheTry.covariance = covariance
+        else:
+            toCache  = CachedInWhat(data.id,data.isPort,username,data.sybmol,item,data.startDate,data.endDate,False,covariance)
+            db.add(toCache)
+            db.commit()
+        appa = CovarianceResponse(data.symbol,item, covariance)
+        result.append(appa)
+    return appa

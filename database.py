@@ -11,8 +11,8 @@ from sqlalchemy import (
     select,
     ForeignKeyConstraint,
     and_,
-    or_,Text,Float,DATE,
-    func,union_all
+    or_,Text,Float,Date,
+    func,union_all,union
 )
 from sqlalchemy.orm import (
     DeclarativeBase,
@@ -78,7 +78,7 @@ class StockLists(Base):
     # FOREIGN KEY(owner) REFERENCES tableUsers(username)
     sid: Mapped[int] = mapped_column(Integer, autoincrement=True, primary_key=True)
     owner: Mapped[str] = mapped_column(String(25), primary_key=True)
-    is_public: Mapped[bool] = mapped_column(bool)
+    is_public: Mapped[bool] = mapped_column()
 
     __table_args__ = (ForeignKeyConstraint(["owner"], ["tableUsers.username"]),)
 
@@ -110,7 +110,7 @@ class PortTransaction(Base):
 
     shares: Mapped[int] = mapped_column(Integer)
     cost: Mapped[float] = mapped_column(Float)
-    isPurchase: Mapped[bool] = mapped_column(bool)
+    isPurchase: Mapped[bool] = mapped_column()
 
     __table_args__ = (
         ForeignKeyConstraint(
@@ -196,6 +196,11 @@ class Stock(Base):
     __tablename__ = "stock"
 
     symbol: Mapped[str] = mapped_column(String(8), primary_key=True)
+    beta : Mapped[float] = mapped_column(Float)
+    variance : Mapped[float] = mapped_column(Float)
+    dirty : Mapped[bool] = mapped_column()
+    startTimeCache: Mapped[date] = mapped_column(Date)
+    endTimeCache: Mapped[date] = mapped_column(Date)
 
    
 
@@ -216,6 +221,9 @@ class StockHistory(Base):
     close: Mapped[float] = mapped_column(Float)
     volume: Mapped[int] = mapped_column(Integer)
 
+
+
+
 class Stock(Base):
     __tablename__ = "stock"
 
@@ -230,13 +238,15 @@ class StockHistoryBase:
         primary_key=True
     )
 
-    time: Mapped[date] = mapped_column(DATE, primary_key=True)
+    time: Mapped[date] = mapped_column(Date, primary_key=True)
 
     open: Mapped[float] = mapped_column(Float)
     high: Mapped[float] = mapped_column(Float)
     low: Mapped[float] = mapped_column(Float)
     close: Mapped[float] = mapped_column(Float)
     volume: Mapped[int] = mapped_column(Integer)
+
+
 
 class StockHistory(StockHistoryBase, Base):
     __tablename__ = "stockHistory"
@@ -245,6 +255,32 @@ class StockHistory(StockHistoryBase, Base):
 class StockReadOnlyHistory(StockHistoryBase, Base):
     __tablename__ = "stockReadOnlyHistory"
     
+class CachedInWhat(Base):
+    __tablename__ = "cachedInWhat"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    isFolio :Mapped[bool] = mapped_column(primary_key=True)
+    owner: Mapped[str] = mapped_column(String(25), primary_key=True)
+    
+
+    symbol1: Mapped[str] = mapped_column(String(8), primary_key=True)
+    symbol2: Mapped[str] = mapped_column(String(8), primary_key=True)
+
+    startTimeCache: Mapped[date] = mapped_column(Date)
+    endTimeCache: Mapped[date] = mapped_column(Date)
+
+    dirty: Mapped[bool] = mapped_column()
+    covariance: Mapped[float] = mapped_column(Float)
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            [ "owner"],
+            [ "portfolios.owner"]
+        ),
+        ForeignKeyConstraint(
+            ["symbol1", "symbol2"],
+            ["stock.symbol", "stock.symbol"]
+        ),
+    )
 
 """
 End of ORM table definitoins
