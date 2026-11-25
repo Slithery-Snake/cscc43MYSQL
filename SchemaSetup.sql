@@ -1,5 +1,4 @@
-CREATE DATABASE IF NOT EXISTS csc43table;
-USE csc43table;
+
 
 CREATE TABLE IF NOT EXISTS tableUsers
 (
@@ -22,16 +21,16 @@ CREATE TABLE IF NOT EXISTS friends (
 
 
 CREATE TABLE IF NOT EXISTS portfolios (
-    pid INT AUTO_INCREMENT,
+    pid INT GENERATED ALWAYS AS IDENTITY,
     owner VARCHAR(25),
     cash INT,
-    PRIMARY KEY(pid,owner)
+    PRIMARY KEY(pid,owner),
     FOREIGN KEY(owner) REFERENCES tableUsers(username)
 
 );
 
 CREATE TABLE IF NOT EXISTS stocklists (
-    sid INT AUTO_INCREMENT,
+    sid INT GENERATED ALWAYS AS IDENTITY,
     owner VARCHAR(25),
     is_public BOOLEAN,
     PRIMARY KEY(sid,owner),
@@ -116,9 +115,9 @@ CREATE TABLE IF NOT EXISTS portTransaction (
 
 );
 
-CREATE TABLE IF NOT EXISTS cachedInPortofolio (
+CREATE TABLE IF NOT EXISTS cachedInWhat (
     id INT,
-    BOOLEAN isFolio,
+    isFolio BOOLEAN,
     owner VARCHAR(25),
     symbol1 varCHAR(8),
     symbol2 varChar(8),
@@ -127,11 +126,11 @@ CREATE TABLE IF NOT EXISTS cachedInPortofolio (
     dirty BOOLEAN,
     covariance REAL,
 
-    FOREIGN KEY (owner) REFERENCES portfolios(owner),
+    FOREIGN KEY (owner) REFERENCES tableUsers(username),
     FOREIGN KEY (symbol1) REFERENCES stock(symbol),
     FOREIGN KEY (symbol2) REFERENCES stock(symbol),
 
-    PRIMARY KEY(owner,pid,isFolio,symbol1,symbol2)
+    PRIMARY KEY(owner,id,isFolio,symbol1,symbol2)
 );
 CREATE TABLE IF NOT EXISTS storedInPortofolio (
     pid INT,

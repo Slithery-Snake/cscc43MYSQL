@@ -1,5 +1,5 @@
 from database import *
-
+from datetime import datetime
 
 from fastapi import FastAPI, Body, Depends
 from fastapi.middleware.cors import CORSMiddleware
@@ -19,7 +19,7 @@ schemes can be used for multiple functions e.g. "FriendData" can be used to send
 
 
 """
-
+#uvicorn main:api --reload --host 127.0.0.1 --port 8000
 
 class LoginSend(BaseModel):
 
@@ -39,13 +39,13 @@ class SingleUser(BaseModel):
 
 class FriendData(BaseModel):
     model_config = ConfigDict(from_attributes=True)
-    username: str
+    sender: str
     recipient: str
 
 
 class StockPort(BaseModel):
     model_config = ConfigDict(from_attributes=True)
-    id: str = Field(validation_alias=AliasChoices("pid", "sid"))
+    id: int = Field(validation_alias=AliasChoices("pid", "sid"))
     username: str
 
 
@@ -59,18 +59,18 @@ class StockAddRem(BaseModel):
 
 class PortAddRem(BaseModel):
     model_config = ConfigDict(from_attributes=True)
-    id: str = Field(validation_alias=AliasChoices("pid", "sid"))
+    id: int = Field(validation_alias=AliasChoices("pid", "sid"))
     username: str
     symbol: str
     shares: int
     costPStock: float
-    isPurchase: bool
+    ispurchase: bool
     time: date
 
 
 class StockListShare(BaseModel):
     model_config = ConfigDict(from_attributes=True)
-    id: str = Field(validation_alias=AliasChoices("pid", "sid"))
+    id: int = Field(validation_alias=AliasChoices("pid", "sid"))
     username: str
     recipient: str
 
@@ -137,15 +137,18 @@ api.add_middleware(
 )
 
 
+#TESTED
+@api.get("/test")
+def testy():
+    return True
 # THE BELOW FUNCTION USES THE ORM (to database operations with pure python) You can use pure sql as well.
 
 
-#
+#TESTED
 # when you need to distinguish users, do the below. in real life this is stupid but we dont care
 # basically, a user's browsier will identify themselves though just sending its username, we capture that variable through {username}
 # this is a bad design cuz a bad actor can just fake being another user by changing the username in the url, but i don't think this matters since this is a database course not a cybersecurity course
-@api.get(
-    "getFriends/{username}", response_model=list[FriendData]
+@api.get("/getFriends/{username}", response_model=list[FriendData]
 )  # response model just says how will the data look when returned to the frontend
 def getFriends(username: str, db: Session = Depends(makeSession)):
     # most if not all functions should include the above variable which is db: Session=Depends(makeSession)
@@ -157,10 +160,10 @@ def getFriends(username: str, db: Session = Depends(makeSession)):
     s = (
         select(Friends)
         .where(
-            ((Friends.username == username) | (Friends.recipient == username))
+            ((Friends.sender == username) | (Friends.recipient == username))
             & (Friends.status == 1)
         )
-        .options(load_only(Friends.username, Friends.recipient))
+        .options(load_only(Friends.sender, Friends.recipient))
     )
 
     # scalars just executes the selection defined above unpacks the result into a list of "Friends" objects defined in database.py
@@ -180,8 +183,8 @@ def getFriends(username: str, db: Session = Depends(makeSession)):
 
     return newls  # return the value yipee. looks complicated at frist but really nothing crazy
 
-
-@api.post("sendFriendRequest/{username}")
+#TESTED
+@api.post("/sendFriendRequest/{username}")
 def addFriend(
     username: str, friend: SingleUser, db: Session = Depends(makeSession)
 ):  # username is grabbed from the url, the friend variable is automatically grabbed from the POST request
@@ -189,60 +192,78 @@ def addFriend(
     # as a reminder data can be sent to a server via the url and via the POST body. POST used for more than just a piece of data, like lists
 
     # check if already an existing friend request before adding a friend request
+    
     s = (
         select(Friends)
         .where(
-            (Friends.username == username) & (Friends.recipient == friend.username)
-            | (Friends.username == friend.username) & (Friends.recipient == username)
+            (Friends.sender == username) & (Friends.recipient == friend.username)
+            | (Friends.sender == friend.username) & (Friends.recipient == username)
         )
-        .options(load_only(Friends.username, Friends.recipient))
+        .options(load_only(Friends.sender, Friends.recipient))
     )
 
     ls = db.scalars(s).all()
-    if len(ls) == 0:
-        # inserting objects is just creating the ORM object then adding it to the database ohyea
+    print("len is %")
+    try:
+        if len(ls) == 0:
+            # inserting objects is just creating the ORM object then adding it to the database ohyea
 
-        a = Friends(username, friend.username, 0)
-        db.add(a)
-        db.commit()
+            a = Friends(username, friend.username, 0)
+            db.add(a)
+            db.commit()
+    except IntegrityError as e:
+        db.rollback()
+        print("non existing user")
         return True  # post requests can also return data just like get requets. here i just return based on success of sending a friend requet
     else:
         return False
     # already sent a request or invalid user or already friends!
 
-
-@api.post("acceptFriendRequest/{username}")
+#TESTED
+@api.post("/acceptFriendRequest/{username}")
 def acceptFriend(
     username: str, recipient: SingleUser, db: Session = Depends(makeSession)
 ):
 
-    req = db.get(Friends, (username, recipient.username))
+    req = db.get(Friends, (recipient.username, username))
 
     if req is not None:
-        req.status = 1
-        db.commit()
+        if req.status == 0:
+            req.status = 1
+            db.commit()
+            return True
+        else:
+            print("already friends")
+    else:
+        print("no such incoming request")
+    return False
 
+#tested
 
-@api.post("denyFriendRequest/{username}")
+@api.post("/denyFriendRequest/{username}")
 def denyFriend(
     username: str, recipient: SingleUser, db: Session = Depends(makeSession)
 ):
 
-    req = db.get(Friends, (username, recipient.username))
+    req = db.get(Friends, (recipient.username, username))
 
     if req is not None:
+        
         if req.status == 0:
             db.delete(req)
             db.commit()
+            return True
+        print("already friends or no rquest")
+    return False
 
-
-@api.get("getIncomingRequests/{username}", response_model=list[FriendData])
+#TESTED
+@api.get("/getIncomingRequests/{username}", response_model=list[FriendData])
 def getIncomingFriendRequests(username: str, db: Session = Depends(makeSession)):
 
     s = (
         select(Friends)
         .where((Friends.recipient == username) & (Friends.status == 0))
-        .options(load_only(Friends.username, Friends.recipient))
+        .options(load_only(Friends.sender, Friends.recipient))
     )
 
     ls = db.scalars(s).all()
@@ -250,30 +271,33 @@ def getIncomingFriendRequests(username: str, db: Session = Depends(makeSession))
     newls = [FriendData.model_validate(item) for item in ls]
     return newls
 
-
+#TESTED sorta
 # UNFINSIHED, more cleanup for later (maybe resolved)
-@api.post("removeFriend/{username}")
+@api.post("/removeFriend/{username}")
 def removeFriend(
     username: str, recipient: SingleUser, db: Session = Depends(makeSession)
 ):
-    req = db.get(Friends, (username, recipient.username))
+    req = db.get(Friends, (recipient.username, username))
+    if req is None:
+        req = db.get(Friends, (username, recipient.username))
     ### delete shared with and reviews
     if req is not None:
         if req.status == 1:
             db.delete(req)
             db.commit()
-        delShared = delete(SharedWith).where( or_ (and_(SharedWith.owner==username, SharedWith.friend == recipient),and_(SharedWith.friend==username, SharedWith.owner == recipient) ))
-        delReview = delete(Reviews).where( or_ (and_(Reviews.owner==username, Reviews.author == recipient),and_(Reviews.author==username, Reviews.owner == recipient) ))
+        delShared = delete(SharedWith).where( or_ (and_(SharedWith.owner==username, SharedWith.friend == recipient.username),and_(SharedWith.friend==username, SharedWith.owner == recipient.username) ))
+        delReview = delete(Reviews).where( or_ (and_(Reviews.owner==username, Reviews.author == recipient.username),and_(Reviews.author==username, Reviews.owner == recipient.username) ))
         db.execute(delShared)
         db.execute(delReview)
         db.commit()
         return True
+    print("no friend connection found")
     return False
 
 
-@api.post("createUser")
+@api.post("/createUser") #TESTED
 def createUser(data: LoginSend, db: Session = Depends(makeSession)):
-    req = db.get(Users, (data.usename))
+    req = db.get(Users, (data.username))
     if req is None:
         u = Users(data.username, data.password)
         db.add(u)
@@ -281,34 +305,41 @@ def createUser(data: LoginSend, db: Session = Depends(makeSession)):
         return True
     return False
 
-
-@api.post("validateUser")
+# TESTED
+@api.post("/validateUser")
 def validateUser(data: LoginSend, db: Session = Depends(makeSession)):
     req = db.get(Users, (data.username))
     if req is not None and req.password == data.password:
         return True
     return False
 
-
-@api.post("createStocklist/{username}")
+#TESTED
+@api.post("/createStocklist/{username}")
 def createStockList(username: str, db: Session = Depends(makeSession)):
     sl = StockLists(owner=username, is_public=True)
     db.add(sl)
-    db.commit(sl)
-
-
+    db.commit()
+    return True
+#TESTED
+@api.post("/createStockListPriv/{username}")
+def createStockList(username: str, db: Session = Depends(makeSession)):
+    sl = StockLists(owner=username, is_public=False)
+    db.add(sl)
+    db.commit()
+    return True
+#TESTED sorta
 # STILL NEED MORE CLEANUP, UNFINISHED (resovled)
-@api.post("delteStockList/{username}")
+@api.post("/deleteStockList/{username}")
 def deleteStocklist(username: str, data: StockPort, db: Session = Depends(makeSession)):
     #delete reviews, shared with, and stored in
-    req = db.get(StockLists, (username, data.id))
+    req = db.get(StockLists, (data.id, username))
     if req is not None:
         db.delete(req)
         db.commit()
         delShared = delete(SharedWith).where( and_(SharedWith.owner ==username, SharedWith.sid == data.id ))
         delReview = delete(Reviews).where(and_(Reviews.owner == username, Reviews.sid == data.id))
         delStoredIn = delete(StoredInStocklist).where(and_(StoredInStocklist.sid == data.id, StoredInStocklist.owner == username ))
-        delCacheStock = delete(CachedInWhat).where(and_(CachedInWhat.isFolio == False),CachedInWhat.id == data.id,CachedInWhat.owner == username )
+        delCacheStock = delete(CachedInWhat).where(and_(CachedInWhat.isfolio == False),CachedInWhat.id == data.id,CachedInWhat.owner == username )
         db.execute(delCacheStock)
         db.execute(delShared)
         db.execute(delReview)
@@ -317,14 +348,18 @@ def deleteStocklist(username: str, data: StockPort, db: Session = Depends(makeSe
         return True
     return False
 
-
-@api.post("changeShareStockList/{username}/{add}")
+#Tested
+@api.post("/changeShareStockList/{username}/{a}")
 def changeShareStocklist(
-    username: str, add: int, data: StockAddRem, db: Session = Depends(makeSession)
+    username: str, a: str, data: StockAddRem, db: Session = Depends(makeSession)
 ):
-    req = db.get(StockLists, (username, data.id))
+    req = db.get(StockLists, (data.id,username))
+    print(username)
+    print(a)
+    print("asdfa")
+    add = int(a)
     if req is not None:
-        isAlrIn = db.get(StoredInStocklist, (data.id, data.symbol, username))
+        isAlrIn = db.get(StoredInStocklist, (data.id, username, data.symbol,))
         if isAlrIn is None:
             if add == 1:
                 toAdd = StoredInStocklist(
@@ -344,7 +379,7 @@ def changeShareStocklist(
                     isAlrIn.shares = temp
                     db.commit()
                 else:
-                    db.delet(isAlrIn)
+                    db.delete(isAlrIn)
                     db.commit()
         return True
     return False
@@ -353,8 +388,8 @@ def changeShareStocklist(
 def checkIsFriend(person: str, otherPerson: str, db: Session):
     s = select(Friends).where(
         (
-            (Friends.username == person) & (Friends.recipient == otherPerson)
-            | (Friends.username == otherPerson) & (Friends.recipient == person)
+            (Friends.sender == person) & (Friends.recipient == otherPerson)
+            | (Friends.sender == otherPerson) & (Friends.recipient == person)
         )
         & (Friends.status == 1)
     )
@@ -362,7 +397,7 @@ def checkIsFriend(person: str, otherPerson: str, db: Session):
     return len(ls) > 0
 
 
-@api.post("shareStockList/{username}")
+@api.post("/shareStockList/{username}")
 def shareStockList(
     username: str, data: StockListShare, db: Session = Depends(makeSession)
 ):
@@ -377,7 +412,7 @@ def shareStockList(
     return False
 
 
-@api.get("getSharedStockLists/{username}", response_model=list[StockPort])
+@api.get("/getSharedStockLists/{username}", response_model=list[StockPort])
 def getSharedStockLists(username: str, db: Session = Depends(makeSession)):
 
     sharedMe = select(SharedWith).where(SharedWith.friend == username)
@@ -391,7 +426,7 @@ def getSharedStockLists(username: str, db: Session = Depends(makeSession)):
     return newls
 
 
-@api.get("getPublicStockLists/{username}", response_model=list[StockPort])
+@api.get("/getPublicStockLists/{username}", response_model=list[StockPort])
 def getPublicStockLists(username: str, db: Session = Depends(makeSession)):
 
     s = select(StockLists).where(
@@ -403,7 +438,7 @@ def getPublicStockLists(username: str, db: Session = Depends(makeSession)):
     return
 
 
-@api.post("leaveAReview/{username}")
+@api.post("/leaveAReview/{username}")
 def leaveReview(username: str, data: ReviewAttempt, db: Session = Depends(makeSession)):
 
     ch1 = db.get(SharedWith(data.sid, data.owner, data.author))
@@ -413,7 +448,7 @@ def leaveReview(username: str, data: ReviewAttempt, db: Session = Depends(makeSe
         db.commit()
 
 
-@api.post("deleteAReview/{username}")
+@api.post("/deleteAReview/{username}")
 def deleteReview(
     username: str, data: ReviewAttempt, db: Session = Depends(makeSession)
 ):
@@ -425,7 +460,7 @@ def deleteReview(
         db.commit()
 
 
-@api.get("getMyReviews/{username}", response_model=list[ReviewAttempt])
+@api.get("/getMyReviews/{username}", response_model=list[ReviewAttempt])
 def myReviews(username: str, db: Session = Depends(makeSession)):
 
     s = select(Reviews).where(Reviews.author == username)
@@ -434,18 +469,18 @@ def myReviews(username: str, db: Session = Depends(makeSession)):
     return
 
 
-@api.post("createPortfolio/{username}")
+@api.post("/createPortfolio/{username}")
 def createPortfolio(
     username: str, isPublic: bool = Body(embed=True), db: Session = Depends(makeSession)
 ):
-    sl = Portfolios(owner=username, is_public=isPublic)
+    sl = Portfolios(owner=username, cash=0)
     db.add(sl)
     db.commit(sl)
 
 
 # STILL NEED MORE CLEANUP, UNFINISHED (resolved)
-@api.post("deltePortfolio/{username}")
-def delete(username: str, id: int, db: Session = Depends(makeSession)):
+@api.post("/deltePortfolio/{username}")
+def deletePortfolio(username: str, id: int, db: Session = Depends(makeSession)):
 
     req = db.get(Portfolios, (username, id))
 
@@ -453,7 +488,7 @@ def delete(username: str, id: int, db: Session = Depends(makeSession)):
         db.delete(req)
         db.commit()
         delStoredIn = delete(StoredInPortfolio).where(and_(StoredInPortfolio.sid == id, StoredInPortfolio.owner == username ))
-        delCacheStock = delete(CachedInWhat).where(and_(CachedInWhat.isFolio == True),CachedInWhat.id == data.id,CachedInWhat.owner == username )
+        delCacheStock = delete(CachedInWhat).where(and_(CachedInWhat.isfolio == True),CachedInWhat.id == id,CachedInWhat.owner == username )
         db.execute(delCacheStock)
         db.execute(delStoredIn)
         db.commit()
@@ -473,19 +508,19 @@ def recordTransaction(username: str, data: PortAddRem, db: Session):
             data.shares,
             data.shares,
             data.costPStock,
-            data.isPurchase,
+            data.ispurchase,
         )
         db.add(toAdd)
         db.commit()
 
 
-@api.post("changeShareFolio/{username}")
+@api.post("/changeShareFolio/{username}")
 def changeShareFolio(
     username: str, data: PortAddRem, db: Session = Depends(makeSession)
 ):
     req = db.get(Portfolios, (username, data.id))
     add = 0
-    if data.isPurchase == True:
+    if data.ispurchase == True:
         add = 1
     if req is not None:
         isAlrIn = db.get(StoredInPortfolio, (data.id, data.symbol, username))
@@ -516,7 +551,7 @@ def changeShareFolio(
     return False
 
 
-@api.post("changeCashFolio/{username}")
+@api.post("/changeCashFolio/{username}")
 def changeCashFolio(
     username: str, data: PortfolioMoneyAdd, db: Session = Depends(makeSession)
 ):
@@ -525,7 +560,7 @@ def changeCashFolio(
         chck.cash += data.cash
 
 
-@api.post("addNewStockHistory")
+@api.post("/addNewStockHistory")
 def addNewStockHistory(data: StockHistoryScheme, db: Session = Depends(makeSession)):
     over = db.get(StockHistory, (data.symbol, data.time))
     toAdd = StockHistory(
@@ -540,16 +575,21 @@ def addNewStockHistory(data: StockHistoryScheme, db: Session = Depends(makeSessi
     db.execute(covDirtyDel)
     db.commit()
 
-
+#
 # unfinshed, still need beta + variance
-@api.post("compileStock")
+#Tested
+@api.post("/compileStock")
 def compileStock(db: Session = Depends(makeSession)):
     s = select(StockHistory.symbol).distinct()
+    
     ls = db.scalars(s).all()
+    a = datetime.strptime("2013-02-08", "%Y-%m-%d").date()
+    print(a)
     for item in ls:
         ch = db.get(Stock, item)
+        
         if ch is None:
-            toAdd = Stock(item)
+            toAdd = Stock(item, 0,0, True, a,a)
             db.add(toAdd)
             db.commit()
 
@@ -598,7 +638,7 @@ def getMarketVariance(data: StockStatRequest, db: Session):
 
 
 # must disclose that I had LLM assist in debugging and learning about lag
-@api.post("variationAndBeta", response_model=VarianceBetaResponse)
+@api.post("/variationAndBeta", response_model=VarianceBetaResponse)
 def getVariationAndBeta(data: StockStatRequest, db: Session = Depends(makeSession)):
     cacheTry = db.get(Stock,data.symbol )
     if cacheTry.dirty == False and cacheTry.startTimeCache == data.startDate and cacheTry.endTimeCache == data.endDate:
@@ -665,7 +705,7 @@ def getVariationAndBeta(data: StockStatRequest, db: Session = Depends(makeSessio
     cacheTry.beta = beta
     db.commit()
     return VarianceBetaResponse(stock_variance, beta)
-@api.post("matrix/{username}", response_model=list[CovarianceResponse])
+@api.post("/matrix/{username}", response_model=list[CovarianceResponse])
 def getCovMatrix(username:str, data: CovRquest, db: Session = Depends(makeSession)):
     result : list[CovarianceResponse] = []
     if data.isPort:
