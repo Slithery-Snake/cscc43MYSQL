@@ -1,5 +1,5 @@
 import sqlalchemy
-from datetime import date
+from datetime import date,datetime
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy import (
     create_engine,
@@ -12,7 +12,7 @@ from sqlalchemy import (
     ForeignKeyConstraint,
     and_,
     or_,Text,Float,Date,
-    func,union_all,union,delete
+    func,union_all,union,delete,DateTime
 )
 from sqlalchemy.orm import (
     DeclarativeBase,
@@ -120,14 +120,14 @@ class PortTransaction(Base):
         ForeignKey("stock.symbol"),
         primary_key=True
     )
-    time: Mapped[date] = mapped_column(
-        Date,
+    time: Mapped[datetime] = mapped_column(
+        DateTime,
         primary_key=True
     )
 
     shares: Mapped[int] = mapped_column(Integer)
     cost: Mapped[float] = mapped_column(Float)
-    ispurchase: Mapped[bool] = mapped_column()
+    ispurchase: Mapped[bool] = mapped_column( primary_key=True)
 
     __table_args__ = (
         ForeignKeyConstraint(
@@ -291,16 +291,6 @@ class StockHistory(StockHistoryBase, Base):
 
 class StockReadOnlyHistory(StockHistoryBase, Base):
 
-    def __init__(self,id,isFolio,owner,symbol1,symbol2,startTimeCache,endTimeCache,dirty,covariance):
-        self.id = id
-        self.isFolio = isFolio
-        self.owner = owner
-        self.symbol1 = symbol1
-        self.symbol2 = symbol2
-        self.starttimecache = startTimeCache
-        self.endtimecache = endTimeCache
-        self.dirty = dirty
-        self.covariance = covariance
 
 
     __tablename__ = "stockreadonlyhistory"
