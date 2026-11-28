@@ -96,7 +96,7 @@ class Portfolios(Base):
 
     pid: Mapped[int] = mapped_column(Integer, autoincrement=True, primary_key=True)
     owner: Mapped[str] = mapped_column(String(25), primary_key=True)
-    cash: Mapped[int] = mapped_column(Integer)
+    cash: Mapped[float] = mapped_column(Float)
 
     __table_args__ = (ForeignKeyConstraint(["owner"], ["tableusers.username"]),)
 

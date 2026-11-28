@@ -16,7 +16,7 @@ example you will a list of friends in the form of ORM, you convert them to Pydan
 
 schemes can be used for multiple functions e.g. "FriendData" can be used to send a list a friends or a list of friend requests back to the frontend
 
-
+ 
 
 """
 #uvicorn main:api --reload --host 127.0.0.1 --port 8000
@@ -51,19 +51,24 @@ class StockPort(BaseModel):
 
     id: int
     username: str
+class PortResp(BaseModel):
+  
+
+    id: int
+    username: str
+    cash:float
 
 
 class StockAddRem(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-    id: str = Field(validation_alias=AliasChoices("pid", "sid"))
+    
+    id: int 
     username: str
     symbol: str
     shares: int
 
 
 class PortAddRem(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-    id: int = Field(validation_alias=AliasChoices("pid", "sid"))
+    id: int 
     username: str
     symbol: str
     shares: int
@@ -351,8 +356,7 @@ def deleteStocklist(username: str, data:StockPort, db: Session = Depends(makeSes
     #delete reviews, shared with, and stored in
     req = db.get(StockLists, (data.id, username))
     if req is not None:
-        db.delete(req)
-        db.commit()
+        
         delShared = delete(SharedWith).where( and_(SharedWith.owner ==username, SharedWith.sid == data.id ))
         delReview = delete(Reviews).where(and_(Reviews.owner == username, Reviews.sid == data.id))
         delStoredIn = delete(StoredInStocklist).where(and_(StoredInStocklist.sid == data.id, StoredInStocklist.owner == username ))
@@ -361,6 +365,8 @@ def deleteStocklist(username: str, data:StockPort, db: Session = Depends(makeSes
         db.execute(delShared)
         db.execute(delReview)
         db.execute(delStoredIn)
+        db.commit()
+        db.delete(req)
         db.commit()
         return True
     return False
@@ -377,17 +383,31 @@ def getShareStocklist(
 
     newls = [StoredInResponse(symbol=item.symbol, share=item.shares) for item in ls]
     return newls
+@api.get ("/getStoredInFolio/{username}/{a}", response_model=list[StoredInResponse])
+def getShareStocklist(
+    username: str, a: str, db: Session = Depends(makeSession)
+):
+    print("storeidnreq")
+    s = select(StoredInPortfolio).where(
+        and_(StoredInPortfolio.owner == username, StoredInPortfolio.pid == int(a))
+    )
+    ls = db.scalars(s).all()
+
+    newls = [StoredInResponse(symbol=item.symbol, share=item.shares) for item in ls]
+    return newls
 
 #TESTED
-@api.post("/changeShareStockList/{username}/{a}")
+@api.post("/changeShareStockList/{username}")
 def changeShareStocklist(
-    username: str, a: str, data: StockAddRem, db: Session = Depends(makeSession)
+    username: str, data: StockAddRem, db: Session = Depends(makeSession)
 ):
     req = db.get(StockLists, (data.id,username))
-    print(username)
-    print(a)
-    print("asdfa")
-    add = int(a)
+    add = 1 
+    if(data.shares <0):
+        add = 0
+        data.shares *= -1
+    
+
     if req is not None:
         isAlrIn = db.get(StoredInStocklist, (data.id, username, data.symbol,))
         if isAlrIn is None:
@@ -557,17 +577,42 @@ def deletePortfolio(username: str,  data: StockPort, db: Session = Depends(makeS
     req = db.get(Portfolios, (data.id,username))
 
     if req is not None:
-        db.delete(req)
-        db.commit()
+        
+        
         delStoredIn = delete(StoredInPortfolio).where(and_(StoredInPortfolio.pid == data.id, StoredInPortfolio.owner == username ))
         delCacheStock = delete(CachedInWhat).where(and_(CachedInWhat.isfolio == True),CachedInWhat.id == data.id,CachedInWhat.owner == username )
+        
+        delTransact = delete(PortTransaction).where(and_(PortTransaction.pid==data.id,PortTransaction.owner==username ))
         db.execute(delCacheStock)
         db.execute(delStoredIn)
+        db.execute(delTransact)
+        db.commit()
+        db.delete(req)
         db.commit()
 
         return True
     return False
 
+#TESTED
+@api.get("/getMyFolio/{username}", response_model=list[StockPort])
+def getMyFolio(username: str, db: Session = Depends(makeSession)):
+
+    s = select(Portfolios).where(
+        and_( Portfolios.owner == username)
+    )
+    ls = db.scalars(s).all()
+
+    newls = [PortResp(id=item.pid,username=item.owner, cash=item.cash ) for item in ls]
+    return newls
+
+
+@api.get("/getMyFolioCash/{username}/{a}", response_model=float)
+def getMyFolioCash(username: str, a:str, db: Session = Depends(makeSession)):
+    print("requested cash")
+    id = int(a)
+    s = db.get(Portfolios, (id, username))
+    hello = float(s.cash)
+    return hello
 
 def recordTransaction(username: str, data: PortAddRem, db: Session):
     chck = db.get(PortTransaction, (username, data.id, data.symbol, data.time,data.ispurchase))
@@ -602,6 +647,8 @@ def changeShareFolio(
     add = 0
     if data.ispurchase == True:
         add = 1
+    else:
+        data.shares *= -1
     if req is not None:
         isAlrIn = db.get(StoredInPortfolio, (username,data.id, data.symbol))
         if isAlrIn is None:
@@ -630,12 +677,13 @@ def changeShareFolio(
         return True
     return False
 #TESTED
-@api.post("/getTransactionHistory/{username}", response_model=list[TransactionResponse])
-def getTransactionHistory(username: str, data:StockPort, db: Session = Depends(makeSession) ):
+@api.get("/getTransactionHistory/{username}/{a}", response_model=list[TransactionResponse])
+def getTransactionHistory(username: str,a:str, db: Session = Depends(makeSession) ):
     print("helo")
-    chck = db.get(Portfolios, (data.id,username))
+    id = int(a)
+    chck = db.get(Portfolios, (id,username))
     if chck is not None:
-        s=  (select(PortTransaction).where(and_(PortTransaction.owner == username), PortTransaction.pid == data.id)).order_by(PortTransaction.time.desc())
+        s=  (select(PortTransaction).where(and_(PortTransaction.owner == username), PortTransaction.pid == id)).order_by(PortTransaction.time.desc())
         ls = db.scalars(s).all()
         newls = [TransactionResponse(symbol=item.symbol, time=item.time,shares=item.shares,cost=item.cost,ispurchase=item.ispurchase) for item in ls]
         return newls
