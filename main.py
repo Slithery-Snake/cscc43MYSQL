@@ -133,13 +133,17 @@ class CovarianceResponse(BaseModel):
     symbol2:str
 
     cov:float
+class StoredInResponse(BaseModel):
+    symbol:str
+    share:int
 
 """
 End of API schema definitions
 """
 api.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:8001"],
+    allow_origins=["http://localhost:8001", "http://localhost:5173"],
+    
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -150,8 +154,28 @@ api.add_middleware(
 @api.get("/test")
 def testy():
     return True
-# THE BELOW FUNCTION USES THE ORM (to database operations with pure python) You can use pure sql as well.
 
+@api.post("/createUser") #TESTED
+def createUser(data: LoginSend, db: Session = Depends(makeSession)):
+    print("we reached login")
+    req = db.get(Users, (data.username))
+    if req is None:
+        u = Users(data.username, data.password)
+        db.add(u)
+        db.commit()
+        return True
+    return False
+
+# TESTED
+@api.post("/validateUser")
+def validateUser(data: LoginSend, db: Session = Depends(makeSession)):
+
+    req = db.get(Users, (data.username))
+    if req is not None and req.password == data.password:
+        return True
+    return False
+
+# THE BELOW FUNCTION USES THE ORM (to database operations with pure python) You can use pure sql as well.
 
 #TESTED
 # when you need to distinguish users, do the below. in real life this is stupid but we dont care
@@ -214,18 +238,18 @@ def addFriend(
     ls = db.scalars(s).all()
     print("len is %")
     try:
-        if len(ls) == 0:
+        if len(ls) == 0 and username != friend.username:
             # inserting objects is just creating the ORM object then adding it to the database ohyea
 
             a = Friends(username, friend.username, 0)
             db.add(a)
             db.commit()
+            return True
     except IntegrityError as e:
         db.rollback()
         print("non existing user")
-        return True  # post requests can also return data just like get requets. here i just return based on success of sending a friend requet
-    else:
-        return False
+          # post requests can also return data just like get requets. here i just return based on success of sending a friend requet
+    return False
     # already sent a request or invalid user or already friends!
 
 #TESTED
@@ -304,23 +328,7 @@ def removeFriend(
     return False
 
 
-@api.post("/createUser") #TESTED
-def createUser(data: LoginSend, db: Session = Depends(makeSession)):
-    req = db.get(Users, (data.username))
-    if req is None:
-        u = Users(data.username, data.password)
-        db.add(u)
-        db.commit()
-        return True
-    return False
 
-# TESTED
-@api.post("/validateUser")
-def validateUser(data: LoginSend, db: Session = Depends(makeSession)):
-    req = db.get(Users, (data.username))
-    if req is not None and req.password == data.password:
-        return True
-    return False
 
 #TESTED
 @api.post("/createStocklist/{username}")
@@ -356,6 +364,19 @@ def deleteStocklist(username: str, data:StockPort, db: Session = Depends(makeSes
         db.commit()
         return True
     return False
+
+@api.get ("/getStoredInStocklist/{username}/{a}", response_model=list[StoredInResponse])
+def getShareStocklist(
+    username: str, a: str, db: Session = Depends(makeSession)
+):
+    print("storeidnreq")
+    s = select(StoredInStocklist).where(
+        and_(StoredInStocklist.owner == username, StoredInStocklist.sid == int(a))
+    )
+    ls = db.scalars(s).all()
+
+    newls = [StoredInResponse(symbol=item.symbol, share=item.shares) for item in ls]
+    return newls
 
 #TESTED
 @api.post("/changeShareStockList/{username}/{a}")
@@ -447,6 +468,18 @@ def getPublicStockLists(username: str, db: Session = Depends(makeSession)):
     return newls
 
 #TESTED
+@api.get("/getMyStockList/{username}", response_model=list[StockPort])
+def getMyStockLists(username: str, db: Session = Depends(makeSession)):
+
+    s = select(StockLists).where(
+        and_( StockLists.owner == username)
+    )
+    ls = db.scalars(s).all()
+
+    newls = [StockPort(id=item.sid,username=item.owner) for item in ls]
+    return newls
+
+#TESTED
 @api.post("/leaveAReview/{username}")
 def leaveReview(username: str, data: ReviewAttempt, db: Session = Depends(makeSession)):
     superch = db.get(StockLists, (data.sid,data.owner))
@@ -459,6 +492,9 @@ def leaveReview(username: str, data: ReviewAttempt, db: Session = Depends(makeSe
             db.add(toAdd)
             db.commit()
             return True
+        else:
+            ch2.text = data.text
+            db.commit()
     return False
 #TESTED
 @api.post("/deleteAReview/{username}")
@@ -476,13 +512,18 @@ def deleteReview(
             db.commit()
             return True
     return False
+
+class ReviewResponse(BaseModel):
+    author:str
+    text:str
+
 #TESTED
-@api.post("/getReviewOn/{username}",response_model=list[ReviewAttempt])
+@api.get("/getReviewOn/{username}/{id}",response_model=list[ReviewAttempt])
 def deleteReview(
-    username: str, data: ReviewAttempt, db: Session = Depends(makeSession)
+    username: str, id:str, db: Session = Depends(makeSession)
 ):
 
-    s = select(Reviews).where(and_(Reviews.owner == username, Reviews.sid == data.sid))
+    s = select(Reviews).where(and_(Reviews.owner == username, Reviews.sid == int(id)))
     ls = db.scalars(s).all()
     newls = [ReviewAttempt.model_validate(item) for item in ls]
     return newls
@@ -493,7 +534,7 @@ def myReviews(username: str, db: Session = Depends(makeSession)):
 
     s = select(Reviews).where(Reviews.author == username)
     ls = db.scalars(s).all()
-    newls = [ReviewAttempt.model_validate(item) for item in ls]
+    newls = [ReviewResponse(author=item.author, text=item.text) for item in ls]
     return newls
 
 #TESTED   
