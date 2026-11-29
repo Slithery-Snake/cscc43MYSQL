@@ -24,17 +24,13 @@ from sqlalchemy.orm import (
     load_only, aliased
 )
 
-
 """
 Start of ORM table definitions
-
 so these are just ways to define the actual tables in the MYSQL server
 """
 
-
 class Base(DeclarativeBase):
     pass
-
 
 class Users(Base):
     def __init__(self, username, password):
@@ -47,7 +43,6 @@ class Users(Base):
     # in the mysql server, a username is a 25 length string and is a primary key, that is expressed below
     username: Mapped[str] = mapped_column(String(25), primary_key=True)
     password: Mapped[str] = mapped_column(String(25), nullable=False)
-
 
 class Friends(Base):
     def __init__(self, sender, recipient,status):
@@ -67,9 +62,7 @@ class Friends(Base):
         ),
     )
 
-
 class StockLists(Base):
-
     def __init__(self, owner, is_public):
         self.owner = owner
         self.is_public = is_public
@@ -137,14 +130,12 @@ class PortTransaction(Base):
     )
 
 class StoredInPortfolio(Base):
-
     def __init__(self,owner, pid, symbol,shares):
         self.owner = owner
         self.pid = pid
         self.symbol = symbol
         self.shares = shares
                     
-
     __tablename__ = "storedinportofolio"
 
     owner: Mapped[str] = mapped_column(String(25), primary_key=True)
@@ -163,7 +154,6 @@ class StoredInPortfolio(Base):
             ["portfolios.pid", "portfolios.owner"]
         ),
     )
-
 
 class StoredInStocklist(Base):
     def __init__(self,sid, owner, symbol,shares):
@@ -205,7 +195,6 @@ class SharedWith(Base):
         ),
     )
 
-
 class Reviews(Base):
     def __init__(self,sid, owner, author,text):
         self.sid = sid
@@ -230,7 +219,6 @@ class Reviews(Base):
         ),
     )
 
-
 class Stock(Base):
     def __init__(self,symbol, beta, variance,dirty,startTimeCache,endTimeCache):
         self.symbol = symbol
@@ -248,17 +236,7 @@ class Stock(Base):
     starttimecache: Mapped[date] = mapped_column(Date)
     endtimecache: Mapped[date] = mapped_column(Date)
 
-   
-
-
-
-
-
-
-
-
 class StockHistoryBase:
-
     def __init__(self,symbol, time,open,high,low,close,volume):
         self.symbol = symbol
         self.time = time
@@ -268,7 +246,6 @@ class StockHistoryBase:
         self.close = close
         self.volume = volume
         
-
     symbol: Mapped[str] = mapped_column(
         String(8),
         ForeignKey("stock.symbol"),
@@ -276,23 +253,16 @@ class StockHistoryBase:
     )
 
     time: Mapped[date] = mapped_column(Date, primary_key=True)
-
     open: Mapped[float] = mapped_column(Float)
     high: Mapped[float] = mapped_column(Float)
     low: Mapped[float] = mapped_column(Float)
     close: Mapped[float] = mapped_column(Float)
     volume: Mapped[int] = mapped_column(Integer)
 
-
-
 class StockHistory(StockHistoryBase, Base):
     __tablename__ = "stockhistory"
 
-
 class StockReadOnlyHistory(StockHistoryBase, Base):
-
-
-
     __tablename__ = "stockreadonlyhistory"
     
 class CachedInWhat(Base):
@@ -336,14 +306,11 @@ DATABASE_URL = f"postgresql://{USER}:{PASSWORD}@{HOST}:{PORT}/{DATABASE}"
 
 
 engine = create_engine(DATABASE_URL, echo=False, pool_recycle=3600)
-
 ormSession = sessionmaker(bind=engine)
-
 
 def makeSession():
     with ormSession() as session:
         yield session
-
 
 try:
     with engine.connect() as connection:
