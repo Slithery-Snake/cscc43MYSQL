@@ -1,12 +1,12 @@
 from database import *
 from datetime import datetime, timedelta
-
 from fastapi import FastAPI, Body, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, AliasChoices, Field
 import matplotlib
 import matplotlib.pyplot as plt
+
 from sklearn.linear_model import LinearRegression
 from io import BytesIO
 import numpy as np
@@ -36,6 +36,7 @@ class SingleUser(BaseModel):
 class FriendData(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     sender: str
+
     recipient: str
 
 class SingleStock(BaseModel):
@@ -221,7 +222,7 @@ def addFriend(
 
     # check if already an existing friend request before adding a friend request
     
-    s =db.get(Friends(username,friend))
+    s =db.get(Friends,(username,friend.username))
    
     print("len is %")
     try:
@@ -233,10 +234,11 @@ def addFriend(
                 db.add(a)
                 db.commit()
                 return True
-            elif a.status == -1 and abs(datetime.now() - a.time) > timedelta(minutes=5):
-                a.status = 0
+            elif s.status == -1 and (datetime.now() - s.time) > timedelta(minutes=5):
+                s.status = 0
+                print ()
                 db.commit()
-
+                return True
     except IntegrityError as e:
         db.rollback()
         print("non existing user")
@@ -305,7 +307,7 @@ def removeFriend(username: str, recipient: SingleUser, db: Session = Depends(mak
             req.status = -1
             req.time = datetime.now()
             db.commit()
-            db.commit()
+
         delShared = delete(SharedWith).where( or_ (and_(SharedWith.owner==username, SharedWith.friend == recipient.username),and_(SharedWith.friend==username, SharedWith.owner == recipient.username) ))
         delReview = delete(Reviews).where( or_ (and_(Reviews.owner==username, Reviews.author == recipient.username),and_(Reviews.author==username, Reviews.owner == recipient.username) ))
         db.execute(delShared)
@@ -938,11 +940,11 @@ def getCovMatrix(username:str, data: CovRquest, db: Session = Depends(makeSessio
 @api.post("/predict")
 def predictFutureStock(data: StockPredictRequest, db: Session = Depends(makeSession)):
     history = union(
-        select(StockHistory.close, StockHistory.date).where(StockHistory.symbol == data.symbol),
-        select(StockReadOnlyHistory.close, StockReadOnlyHistory.date).where(StockReadOnlyHistory.symbol == data.symbol)
+        select(StockHistory.close, StockHistory.time).where(StockHistory.symbol == data.symbol),
+        select(StockReadOnlyHistory.close, StockReadOnlyHistory.time).where(StockReadOnlyHistory.symbol == data.symbol)
     ).subquery()
 
-    temp = select(history.c.close).order_by(history.c.date.asc())
+    temp = select(history.c.close).order_by(history.c.time.asc())
     historicClosingPrices = db.scalars(temp).all()
 
     xAxis = np.array(range(1, len(historicClosingPrices) + 1)).reshape(-1, 1)
