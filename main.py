@@ -1,41 +1,37 @@
 from database import *
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from fastapi import FastAPI, Body, Depends
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, AliasChoices, Field
+import matplotlib
+import matplotlib.pyplot as plt
+from sklearn.linear_model import LinearRegression
+from io import BytesIO
+import numpy as np
 
 api = FastAPI()
+matplotlib.use("Agg")
 
 """
-Starts of API schema definitions
-
+Start of API schema definitions
 These are the API schema, they describe data sent and received from the frontend to the backend and vice versa
-
 example you will a list of friends in the form of ORM, you convert them to Pydantic classes, which will automatically convert to JSON when sent to frontend
-
 schemes can be used for multiple functions e.g. "FriendData" can be used to send a list a friends or a list of friend requests back to the frontend
-
- 
-
 """
 #uvicorn main:api --reload --host 127.0.0.1 --port 8000
 
 class LoginSend(BaseModel):
-
     # the above will help in converting from ORM class to Pydantic later
-
     # the variable names should match the variable names in the ORM model which you are trying to capture
-
     username: str
     password: str
-
 
 class SingleUser(BaseModel):
     # this class doesn't have model_config since i intend to use this scheme to send frontend data to backend, not the other way around
     # must match name in the frontend. don't worry about this i will make sure they match. just use a convenient name if you are creating a scheme.
     username: str
-
 
 class FriendData(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -43,12 +39,9 @@ class FriendData(BaseModel):
     recipient: str
 
 class SingleStock(BaseModel):
-  
-
     stock:str
-class StockPort(BaseModel):
-  
 
+class StockPort(BaseModel):
     id: int
     username: str
 class PortResp(BaseModel):
@@ -58,14 +51,12 @@ class PortResp(BaseModel):
     username: str
     cash:float
 
-
 class StockAddRem(BaseModel):
     
     id: int 
     username: str
     symbol: str
     shares: int
-
 
 class PortAddRem(BaseModel):
     id: int 
@@ -76,13 +67,11 @@ class PortAddRem(BaseModel):
     ispurchase: bool
     time: datetime
 
-
 class StockListShare(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: int = Field(validation_alias=AliasChoices("pid", "sid"))
     username: str
     recipient: str
-
 
 class ReviewAttempt(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -91,13 +80,11 @@ class ReviewAttempt(BaseModel):
     author: str
     text: str
 
-
 class PortfolioMoneyAdd(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     pid: int
     cash: float
     isAdd: bool
-
 
 class StockHistoryScheme(BaseModel):
     symbol: str
@@ -108,11 +95,16 @@ class StockHistoryScheme(BaseModel):
     close: float
     volume: int
 
-
 class StockStatRequest(BaseModel):
     symbol: str
     startDate: date
     endDate: date
+
+# Decided to choose range to be an int that represents the number of days to predict into the future
+# So range = 1 means one day, 30 is a month, 365 is a year, etc.
+class StockPredictRequest(BaseModel):
+    symbol: str
+    range: int
 
 class CovRquest(BaseModel):
     isPort:bool
@@ -135,7 +127,6 @@ class TransactionResponse(BaseModel):
 class CovarianceResponse(BaseModel):
     symbol1:str
     symbol2:str
-
     cov:float
 class StoredInResponse(BaseModel):
     symbol:str
@@ -144,6 +135,7 @@ class StoredInResponse(BaseModel):
 """
 End of API schema definitions
 """
+
 api.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:8001", "http://localhost:5173"],
@@ -152,7 +144,6 @@ api.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
 
 #TESTED
 @api.get("/test")
@@ -230,25 +221,22 @@ def addFriend(
 
     # check if already an existing friend request before adding a friend request
     
-    s = (
-        select(Friends)
-        .where(
-            (Friends.sender == username) & (Friends.recipient == friend.username)
-            | (Friends.sender == friend.username) & (Friends.recipient == username)
-        )
-        .options(load_only(Friends.sender, Friends.recipient))
-    )
-
-    ls = db.scalars(s).all()
+    s =db.get(Friends(username,friend))
+   
     print("len is %")
     try:
-        if len(ls) == 0 and username != friend.username:
-            # inserting objects is just creating the ORM object then adding it to the database ohyea
+        if  username != friend.username:
+            if s is None:
+                # inserting objects is just creating the ORM object then adding it to the database ohyea
 
-            a = Friends(username, friend.username, 0)
-            db.add(a)
-            db.commit()
-            return True
+                a = Friends(username, friend.username, 0)
+                db.add(a)
+                db.commit()
+                return True
+            elif a.status == -1 and abs(datetime.now() - a.time) > timedelta(minutes=5):
+                a.status = 0
+                db.commit()
+
     except IntegrityError as e:
         db.rollback()
         print("non existing user")
@@ -258,10 +246,7 @@ def addFriend(
 
 #TESTED
 @api.post("/acceptFriendRequest/{username}")
-def acceptFriend(
-    username: str, recipient: SingleUser, db: Session = Depends(makeSession)
-):
-
+def acceptFriend(username: str, recipient: SingleUser, db: Session = Depends(makeSession)):
     req = db.get(Friends, (recipient.username, username))
 
     if req is not None:
@@ -276,21 +261,20 @@ def acceptFriend(
     return False
 
 #tested
-
 @api.post("/denyFriendRequest/{username}")
-def denyFriend(
-    username: str, recipient: SingleUser, db: Session = Depends(makeSession)
-):
+def denyFriend(username: str, recipient: SingleUser, db: Session = Depends(makeSession)):
 
     req = db.get(Friends, (recipient.username, username))
 
     if req is not None:
         
         if req.status == 0:
-            db.delete(req)
+            req.status = -1
+            req.time = datetime.now()
             db.commit()
             return True
         print("already friends or no rquest")
+
     return False
 
 #TESTED
@@ -311,16 +295,16 @@ def getIncomingFriendRequests(username: str, db: Session = Depends(makeSession))
 #TESTED sorta
 # UNFINSIHED, more cleanup for later (maybe resolved)
 @api.post("/removeFriend/{username}")
-def removeFriend(
-    username: str, recipient: SingleUser, db: Session = Depends(makeSession)
-):
+def removeFriend(username: str, recipient: SingleUser, db: Session = Depends(makeSession)):
     req = db.get(Friends, (recipient.username, username))
     if req is None:
         req = db.get(Friends, (username, recipient.username))
     ### delete shared with and reviews
     if req is not None:
         if req.status == 1:
-            db.delete(req)
+            req.status = -1
+            req.time = datetime.now()
+            db.commit()
             db.commit()
         delShared = delete(SharedWith).where( or_ (and_(SharedWith.owner==username, SharedWith.friend == recipient.username),and_(SharedWith.friend==username, SharedWith.owner == recipient.username) ))
         delReview = delete(Reviews).where( or_ (and_(Reviews.owner==username, Reviews.author == recipient.username),and_(Reviews.author==username, Reviews.owner == recipient.username) ))
@@ -341,6 +325,7 @@ def createStockList(username: str, db: Session = Depends(makeSession)):
     db.add(sl)
     db.commit()
     return True
+
 #TESTED
 @api.post("/createStockListPriv/{username}")
 def createStockList(username: str, db: Session = Depends(makeSession)):
@@ -348,6 +333,7 @@ def createStockList(username: str, db: Session = Depends(makeSession)):
     db.add(sl)
     db.commit()
     return True
+
 #TESTED sorta
 # STILL NEED MORE CLEANUP, UNFINISHED (resovled)
 @api.post("/deleteStockList/{username}")
@@ -433,7 +419,6 @@ def changeShareStocklist(
         return True
     return False
 
-
 def checkIsFriend(person: str, otherPerson: str, db: Session):
     s = select(Friends).where(
         (
@@ -447,9 +432,7 @@ def checkIsFriend(person: str, otherPerson: str, db: Session):
 
 #TESTED
 @api.post("/shareStockList/{username}")
-def shareStockList(
-    username: str, data: StockListShare, db: Session = Depends(makeSession)
-):
+def shareStockList(username: str, data: StockListShare, db: Session = Depends(makeSession)):
     isFr = checkIsFriend(username, data.recipient,db)
     # verify friend
     req = db.get(SharedWith, (data.id, username, data.recipient))
@@ -463,7 +446,6 @@ def shareStockList(
 #TESTED
 @api.get("/getSharedStockLists/{username}", response_model=list[StockPort])
 def getSharedStockLists(username: str, db: Session = Depends(makeSession)):
-
     sharedMe = select(SharedWith).where(SharedWith.friend == username).subquery()
     s = select(StockLists).join(
         sharedMe,
@@ -477,7 +459,6 @@ def getSharedStockLists(username: str, db: Session = Depends(makeSession)):
 #TESTED
 @api.get("/getPublicStockLists/{username}", response_model=list[StockPort])
 def getPublicStockLists(username: str, db: Session = Depends(makeSession)):
-
     s = select(StockLists).where(
         and_(StockLists.is_public == True, StockLists.owner != username)
     )
@@ -515,14 +496,11 @@ def leaveReview(username: str, data: ReviewAttempt, db: Session = Depends(makeSe
             ch2.text = data.text
             db.commit()
     return False
+
 #TESTED
 @api.post("/deleteAReview/{username}")
-def deleteReview(
-    username: str, data: ReviewAttempt, db: Session = Depends(makeSession)
-):
-
-    superch = db.get(StockLists, (data.sid,data.owner))
-        
+def deleteReview(username: str, data: ReviewAttempt, db: Session = Depends(makeSession)):
+    superch = db.get(StockLists, (data.sid,data.owner)) 
     ch1 = db.get(SharedWith,(data.sid, data.owner, data.author))
     if superch is not None and ((ch1 is not None and superch.is_public == False) or superch.is_public == True):
         ch2 = db.get(Reviews,(data.owner, data.sid, data.author))
@@ -550,7 +528,6 @@ def deleteReview(
 #TESTED
 @api.get("/getMyReviews/{username}", response_model=list[ReviewAttempt])
 def myReviews(username: str, db: Session = Depends(makeSession)):
-
     s = select(Reviews).where(Reviews.author == username)
     ls = db.scalars(s).all()
     newls = [ReviewResponse(author=item.author, text=item.text) for item in ls]
@@ -558,11 +535,7 @@ def myReviews(username: str, db: Session = Depends(makeSession)):
 
 #TESTED   
 @api.post("/createPortfolio/{username}")
-def createPortfolio(
-    username: str,  db: Session = Depends(makeSession)
-):
-
-    
+def createPortfolio(username: str,  db: Session = Depends(makeSession)):
     sl = Portfolios(owner=username, cash=0)
     db.add(sl)
     db.commit()
@@ -572,7 +545,6 @@ def createPortfolio(
 # STILL NEED MORE CLEANUP, UNFINISHED (resolved)
 @api.post("/deletePortfolio/{username}")
 def deletePortfolio(username: str,  data: StockPort, db: Session = Depends(makeSession)):
-
     req = db.get(Portfolios, (data.id,username))
 
     if req is not None:
@@ -588,7 +560,6 @@ def deletePortfolio(username: str,  data: StockPort, db: Session = Depends(makeS
         db.commit()
         db.delete(req)
         db.commit()
-
         return True
     return False
 
@@ -613,6 +584,7 @@ def getMyFolioCash(username: str, a:str, db: Session = Depends(makeSession)):
     hello = float(s.cash)
     return hello
 
+
 def recordTransaction(username: str, data: PortAddRem, db: Session):
     chck = db.get(PortTransaction, (username, data.id, data.symbol, data.time,data.ispurchase))
     if chck is None:
@@ -622,7 +594,6 @@ def recordTransaction(username: str, data: PortAddRem, db: Session):
             data.symbol,
             data.time,
             data.shares,
-        
             data.costPStock * data.shares,
             data.ispurchase,
         )
@@ -634,14 +605,9 @@ def recordTransaction(username: str, data: PortAddRem, db: Session):
         db.commit()
     return True
 
-
-
-
 #TESTED
 @api.post("/changeShareFolio/{username}")
-def changeShareFolio(
-    username: str, data: PortAddRem, db: Session = Depends(makeSession)
-):
+def changeShareFolio(username: str, data: PortAddRem, db: Session = Depends(makeSession)):
     req = db.get(Portfolios, ( data.id,username))
     add = 0
     if data.ispurchase == True:
@@ -675,6 +641,7 @@ def changeShareFolio(
             recordTransaction(username, data, db)
         return True
     return False
+
 #TESTED
 @api.get("/getTransactionHistory/{username}/{a}", response_model=list[TransactionResponse])
 def getTransactionHistory(username: str,a:str, db: Session = Depends(makeSession) ):
@@ -688,11 +655,10 @@ def getTransactionHistory(username: str,a:str, db: Session = Depends(makeSession
         return newls
     fake : list[TransactionResponse] = []
     return fake
+
 #TESTED
 @api.post("/changeCashFolio/{username}")
-def changeCashFolio(
-    username: str, data: PortfolioMoneyAdd, db: Session = Depends(makeSession)
-):
+def changeCashFolio(username: str, data: PortfolioMoneyAdd, db: Session = Depends(makeSession)):
     chck = db.get(Portfolios, (data.pid, username))
     if chck is not None:
         if data.isAdd:
@@ -708,9 +674,7 @@ def changeCashFolio(
 @api.post("/addNewStockHistory")
 def addNewStockHistory(data: StockHistoryScheme, db: Session = Depends(makeSession)):
     over = db.get(StockHistory, (data.symbol, data.time))
-    toAdd = StockHistory(
-        data.symbol, data.time, data.open, data.high, data.low, data.close, data.volume
-    )
+    toAdd = StockHistory(data.symbol, data.time, data.open, data.high, data.low, data.close, data.volume)
     print("hello")
     if over is not None:
         db.delete(over)
@@ -743,15 +707,12 @@ def addNewStockHistory(sym:str, db: Session = Depends(makeSession)):
 
 @api.get("/individualStock", response_model=list[SingleStock])
 def individualStock( db: Session = Depends(makeSession)):
-    s = (
-            select(Stock)
-        )
+    s = (select(Stock))
     ls = db.scalars(s).all()
     
     newls = [SingleStock(stock=item.symbol) for item in ls]
     return newls
 
-#
 # unfinshed, still need beta + variance
 #Tested
 @api.post("/compileStock")
@@ -812,7 +773,6 @@ def getMarketVariance(data: StockStatRequest, db: Session):
     return var
 """
 
-
 # must disclose that I had LLM assist in debugging and learning about lag
 @api.post("/variationAndBeta", response_model=VarianceBetaResponse)
 def getVariationAndBeta(data: StockStatRequest, db: Session = Depends(makeSession)):
@@ -830,9 +790,7 @@ def getVariationAndBeta(data: StockStatRequest, db: Session = Depends(makeSessio
         ),
     ).subquery()
 
-    previous_close = func.lag(history.c.close).over(
-        partition_by=history.c.symbol, order_by=history.c.time
-    )
+    previous_close = func.lag(history.c.close).over(partition_by=history.c.symbol, order_by=history.c.time)
     # order by time cuz want yesterdays value copmared
     # partition by symbol cuz don't want to get another stocks highest time when getting first time of a stock
     returns = select(
@@ -975,5 +933,46 @@ def getCovMatrix(username:str, data: CovRquest, db: Session = Depends(makeSessio
             db.commit()
         appa = CovarianceResponse(symbol1=data.symbol,symbol2=item, cov=covariance)
         result.append(appa)
-        #print (f"save is   {save}")
     return result
+
+@api.post("/predict")
+def predictFutureStock(data: StockPredictRequest, db: Session = Depends(makeSession)):
+    history = union(
+        select(StockHistory.close, StockHistory.date).where(StockHistory.symbol == data.symbol),
+        select(StockReadOnlyHistory.close, StockReadOnlyHistory.date).where(StockReadOnlyHistory.symbol == data.symbol)
+    ).subquery()
+
+    temp = select(history.c.close).order_by(history.c.date.asc())
+    historicClosingPrices = db.scalars(temp).all()
+
+    xAxis = np.array(range(1, len(historicClosingPrices) + 1)).reshape(-1, 1)
+    yAxis = np.array(historicClosingPrices)
+
+    model = LinearRegression()
+    model.fit(xAxis, yAxis)
+
+    xAxisFuture = np.array(range(len(historicClosingPrices) + 1, len(historicClosingPrices) + 1 + data.range)).reshape(-1, 1)
+    predictions = model.predict(xAxisFuture)
+
+    plt.plot(xAxis.flatten(), yAxis,
+         color="blue",
+         label="Historical Prices")
+
+    plt.plot(xAxisFuture.flatten(), predictions,
+         color="green",
+         label="Predicted Prices")
+
+    plt.xlabel("Day")
+    plt.ylabel("Closing Price")
+    plt.legend()
+    plt.grid(True)
+
+    img = BytesIO()
+    plt.savefig(img, format="png", bbox_inches="tight")
+    img.seek(0)
+    plt.close()
+
+    return Response(
+        content=img.getvalue(),
+        media_type="image/png"
+    )

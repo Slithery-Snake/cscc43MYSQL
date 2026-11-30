@@ -1,22 +1,17 @@
-
-
 CREATE TABLE IF NOT EXISTS tableUsers
 (
     username VARCHAR(25) PRIMARY KEY,
     password VARCHAR(25) NOT NULL
-    
-
 );
 
 CREATE TABLE IF NOT EXISTS friends (
     sender VARCHAR(25),
     recipient VARCHAR(25),
     status INT,
-
+    time DATETIME
+    PRIMARY KEY (sender, recipient),
     FOREIGN KEY (sender) REFERENCES tableUsers(username),
-    FOREIGN KEY (recipient) REFERENCES tableUsers(username),
-    PRIMARY KEY (sender, recipient)
-    
+    FOREIGN KEY (recipient) REFERENCES tableUsers(username)
 );
 
 
@@ -24,18 +19,18 @@ CREATE TABLE IF NOT EXISTS portfolios (
     pid INT GENERATED ALWAYS AS IDENTITY,
     owner VARCHAR(25),
     cash INT,
-    PRIMARY KEY(pid,owner),
-    FOREIGN KEY(owner) REFERENCES tableUsers(username)
 
+    PRIMARY KEY (pid, owner),
+    FOREIGN KEY(owner) REFERENCES tableUsers(username)
 );
 
 CREATE TABLE IF NOT EXISTS stocklists (
     sid INT GENERATED ALWAYS AS IDENTITY,
     owner VARCHAR(25),
     is_public BOOLEAN,
-    PRIMARY KEY(sid,owner),
 
-    FOREIGN KEY(owner) REFERENCES tableUsers(username)
+    PRIMARY KEY (sid, owner),
+    FOREIGN KEY (owner) REFERENCES tableUsers(username)
 );
 
 CREATE TABLE IF NOT EXISTS reviews (
@@ -43,23 +38,22 @@ CREATE TABLE IF NOT EXISTS reviews (
     sid INT,
     author VARCHAR(25),
     text TEXT,
-    FOREIGN KEY(author) REFERENCES tableUsers(username),
-    FOREIGN KEY(sid,owner) REFERENCES stocklists(sid,owner),
-   
-    PRIMARY KEY(owner,sid,author)
-    
+
+    PRIMARY KEY (owner, sid, author),
+    FOREIGN KEY (author) REFERENCES tableUsers(username),
+    FOREIGN KEY (sid, owner) REFERENCES stocklists(sid, owner)  
 );
 
 CREATE TABLE IF NOT EXISTS sharedWith (
     sid INT,
     owner VARCHAR(25),
     friend VARCHAR(25),
+
+    PRIMARY KEY (owner, sid, friend),
     FOREIGN KEY (friend) REFERENCES tableUsers(username),
-    FOREIGN KEY (sid,owner) REFERENCES stocklists(sid,owner),
-    PRIMARY KEY(owner, sid,friend)
-
-
+    FOREIGN KEY (sid, owner) REFERENCES stocklists(sid, owner)
 );
+
 
 CREATE TABLE IF NOT EXISTS stock (
     symbol VARCHAR(8),
@@ -68,8 +62,8 @@ CREATE TABLE IF NOT EXISTS stock (
     dirty BOOLEAN,
     startTimeCache DATE,
     endTimeCache DATE,
-    PRIMARY KEY(symbol)
 
+    PRIMARY KEY (symbol)
 );
 
 CREATE TABLE IF NOT EXISTS stockReadOnlyHistory(
@@ -81,8 +75,8 @@ CREATE TABLE IF NOT EXISTS stockReadOnlyHistory(
     close REAL,
     volume INT,
 
-    FOREIGN KEY (symbol) REFERENCES stock(symbol),
-    PRIMARY KEY (symbol,time)
+    PRIMARY KEY (symbol, time),
+    FOREIGN KEY (symbol) REFERENCES stock(symbol)
 );
 
 CREATE TABLE IF NOT EXISTS stockHistory(
@@ -94,64 +88,59 @@ CREATE TABLE IF NOT EXISTS stockHistory(
     close REAL,
     volume INT,
 
-    FOREIGN KEY (symbol) REFERENCES stock(symbol),
-    PRIMARY KEY (symbol,time)
+    PRIMARY KEY (symbol, time),
+    FOREIGN KEY (symbol) REFERENCES stock(symbol)
 );
 
-
 CREATE TABLE IF NOT EXISTS portTransaction (
-
     pid INT,
     owner VARCHAR(25),
-    symbol varCHAR(8),
+    symbol VARCHAR(8),
     shares INT,
     cost REAL,
     isPurchase BOOLEAN,
     time DATE,
-    FOREIGN KEY (pid,owner) REFERENCES portfolios(pid,owner),
-    FOREIGN KEY (symbol) REFERENCES stock(symbol),
-    PRIMARY KEY(owner,pid,symbol, time)
 
-
+    PRIMARY KEY (owner, pid, symbol, time),
+    FOREIGN KEY (pid, owner) REFERENCES portfolios(pid, owner),
+    FOREIGN KEY (symbol) REFERENCES stock(symbol)
 );
 
 CREATE TABLE IF NOT EXISTS cachedInWhat (
     id INT,
     isFolio BOOLEAN,
     owner VARCHAR(25),
-    symbol1 varCHAR(8),
-    symbol2 varChar(8),
+    symbol1 VARCHAR(8),
+    symbol2 VARCHAR(8),
     startTimeCache DATE,
-    endTimeCache Date,
+    endTimeCache DATE,
     dirty BOOLEAN,
     covariance REAL,
 
+    PRIMARY KEY (owner, id, isFolio, symbol1, symbol2),
     FOREIGN KEY (owner) REFERENCES tableUsers(username),
     FOREIGN KEY (symbol1) REFERENCES stock(symbol),
-    FOREIGN KEY (symbol2) REFERENCES stock(symbol),
-
-    PRIMARY KEY(owner,id,isFolio,symbol1,symbol2)
+    FOREIGN KEY (symbol2) REFERENCES stock(symbol)
 );
+
 CREATE TABLE IF NOT EXISTS storedInPortofolio (
     pid INT,
     owner VARCHAR(25),
-    symbol varCHAR(8),
+    symbol VARCHAR(8),
     shares INT,
-    FOREIGN KEY (pid,owner) REFERENCES portfolios(pid,owner),
-    FOREIGN KEY (symbol) REFERENCES stock(symbol),
-    PRIMARY KEY(owner,pid,symbol)
 
-
+    PRIMARY KEY (owner, pid, symbol),
+    FOREIGN KEY (pid, owner) REFERENCES portfolios(pid, owner),
+    FOREIGN KEY (symbol) REFERENCES stock(symbol)
 );
 
 CREATE TABLE IF NOT EXISTS storedInStocklist (
     sid INT,
     owner VARCHAR(25),
-    symbol varCHAR(8),
+    symbol VARCHAR(8),
     shares INT,
-    FOREIGN KEY (sid,owner) REFERENCES stocklists(sid,owner),
-    FOREIGN KEY (symbol) REFERENCES stock(symbol),
-    PRIMARY KEY(owner, sid,symbol)
 
-
+    PRIMARY KEY (owner, sid, symbol),
+    FOREIGN KEY (sid, owner) REFERENCES stocklists(sid, owner),
+    FOREIGN KEY (symbol) REFERENCES stock(symbol)
 );
