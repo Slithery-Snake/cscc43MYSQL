@@ -957,8 +957,12 @@ def getCovMatrix(username:str, data: CovRquest, db: Session = Depends(makeSessio
         )
     
         covariance = db.execute(stats).scalar_one() 
+        save = covariance
         if covariance is None:
+          #  print (f"covariance is   {covariance}")
             covariance = 0
+          #  print("invalid date so we set to 0")
+            
         if cacheTry is not None:
             cacheTry.dirty = False
             cacheTry.starttimecache = data.startDate
@@ -971,4 +975,5 @@ def getCovMatrix(username:str, data: CovRquest, db: Session = Depends(makeSessio
             db.commit()
         appa = CovarianceResponse(symbol1=data.symbol,symbol2=item, cov=covariance)
         result.append(appa)
+        #print (f"save is   {save}")
     return result
