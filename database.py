@@ -12,7 +12,7 @@ from sqlalchemy import (
     ForeignKeyConstraint,
     and_,
     or_,Text,Float,Date,
-    func,union_all,union,delete,DateTime
+    func,union_all,union,delete,DateTime,desc
 )
 from sqlalchemy.orm import (
     DeclarativeBase,

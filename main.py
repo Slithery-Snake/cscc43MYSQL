@@ -100,7 +100,6 @@ class PortfolioMoneyAdd(BaseModel):
 
 
 class StockHistoryScheme(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
     symbol: str
     time: date
     open: float
@@ -723,8 +722,24 @@ def addNewStockHistory(data: StockHistoryScheme, db: Session = Depends(makeSessi
     covDirtyDel = delete(CachedInWhat).where(or_(CachedInWhat.symbol1 == data.symbol, CachedInWhat.symbol2 == data.symbol ))
     db.execute(covDirtyDel)
     db.commit()
-    compileStock()
+    compileStock(db=db)
     return True
+#TESTED
+@api.get("/getStockHistory/{sym}", response_model=list[StockHistoryScheme])
+def addNewStockHistory(sym:str, db: Session = Depends(makeSession)):
+    history = union(
+        select(StockHistory.symbol, StockHistory.time, StockHistory.open, StockHistory.high,StockHistory.low,StockHistory.close,StockHistory.volume).where(StockHistory.symbol == sym),
+        select(
+           StockReadOnlyHistory.symbol, StockReadOnlyHistory.time, StockReadOnlyHistory.open, StockReadOnlyHistory.high,StockReadOnlyHistory.low,StockReadOnlyHistory.close,StockReadOnlyHistory.volume).where(StockReadOnlyHistory.symbol == sym)
+    )
+
+    ordered = history.order_by(desc(history.c.time))
+    ls = db.execute(ordered).all()
+    newls = [ StockHistoryScheme(symbol=item.symbol, time=item.time, open = item.open, high=item.high, low=item.low,close=item.close, volume=item.volume) for item in ls]
+    return newls
+
+
+
 
 @api.get("/individualStock", response_model=list[SingleStock])
 def individualStock( db: Session = Depends(makeSession)):
@@ -744,7 +759,7 @@ def compileStock(db: Session = Depends(makeSession)):
     s = select(StockHistory.symbol).distinct()
     
     ls = db.scalars(s).all()
-    a = datetime.strptime("2013-02-08", "%Y-%m-%d").date()
+    a = datetime.strptime("2005-12-04", "%Y-%m-%d").date()
     print(a)
     for item in ls:
         ch = db.get(Stock, item)
@@ -860,8 +875,12 @@ def getVariationAndBeta(data: StockStatRequest, db: Session = Depends(makeSessio
     )
 
     stock_variance, market_variance, covariance = db.execute(stats).one()
-
-    beta = covariance / market_variance
+    if market_variance is None:
+        beta = 0
+    else:
+        beta = covariance / market_variance
+    if stock_variance is None:
+        stock_variance=0
     cacheTry.dirty = False
     cacheTry.variance = stock_variance
     cacheTry.beta = beta
@@ -938,6 +957,8 @@ def getCovMatrix(username:str, data: CovRquest, db: Session = Depends(makeSessio
         )
     
         covariance = db.execute(stats).scalar_one() 
+        if covariance is None:
+            covariance = 0
         if cacheTry is not None:
             cacheTry.dirty = False
             cacheTry.starttimecache = data.startDate
