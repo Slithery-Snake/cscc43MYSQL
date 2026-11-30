@@ -1,5 +1,5 @@
 from database import *
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from fastapi import FastAPI, Body, Depends
 from fastapi.middleware.cors import CORSMiddleware
@@ -222,25 +222,22 @@ def addFriend(
 
     # check if already an existing friend request before adding a friend request
     
-    s = (
-        select(Friends)
-        .where(
-            (Friends.sender == username) & (Friends.recipient == friend.username)
-            | (Friends.sender == friend.username) & (Friends.recipient == username)
-        )
-        .options(load_only(Friends.sender, Friends.recipient))
-    )
-
-    ls = db.scalars(s).all()
+    s =db.get(Friends(username,friend))
+   
     print("len is %")
     try:
-        if len(ls) == 0 and username != friend.username:
-            # inserting objects is just creating the ORM object then adding it to the database ohyea
+        if  username != friend.username:
+            if s is None:
+                # inserting objects is just creating the ORM object then adding it to the database ohyea
 
-            a = Friends(username, friend.username, 0)
-            db.add(a)
-            db.commit()
-            return True
+                a = Friends(username, friend.username, 0)
+                db.add(a)
+                db.commit()
+                return True
+            elif a.status == -1 and abs(datetime.now() - a.time) > timedelta(minutes=5):
+                a.status = 0
+                db.commit()
+
     except IntegrityError as e:
         db.rollback()
         print("non existing user")
@@ -273,10 +270,12 @@ def denyFriend(username: str, recipient: SingleUser, db: Session = Depends(makeS
     if req is not None:
         
         if req.status == 0:
-            db.delete(req)
+            req.status = -1
+            req.time = datetime.now()
             db.commit()
             return True
         print("already friends or no rquest")
+
     return False
 
 #TESTED
@@ -304,7 +303,9 @@ def removeFriend(username: str, recipient: SingleUser, db: Session = Depends(mak
     ### delete shared with and reviews
     if req is not None:
         if req.status == 1:
-            db.delete(req)
+            req.status = -1
+            req.time = datetime.now()
+            db.commit()
             db.commit()
         delShared = delete(SharedWith).where( or_ (and_(SharedWith.owner==username, SharedWith.friend == recipient.username),and_(SharedWith.friend==username, SharedWith.owner == recipient.username) ))
         delReview = delete(Reviews).where( or_ (and_(Reviews.owner==username, Reviews.author == recipient.username),and_(Reviews.author==username, Reviews.owner == recipient.username) ))

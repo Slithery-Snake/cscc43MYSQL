@@ -53,6 +53,7 @@ class Friends(Base):
     sender: Mapped[str] = mapped_column(String(25), primary_key=True)
     recipient: Mapped[str] = mapped_column(String(25), primary_key=True)
     status: Mapped[int] = mapped_column(Integer)
+    time :Mapped[datetime] = mapped_column(DateTime)
     # the below is how you do composite foreign keys
     # "user" and "recipient" point to the variable names above
     # "tableUsers.username" and "tableUsers.username" refer to the foreign key values in the ACTUAL mysql server, not any python stuff, simliar to the __tablename__ variable

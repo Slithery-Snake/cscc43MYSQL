@@ -8,11 +8,12 @@ CREATE TABLE IF NOT EXISTS friends (
     sender VARCHAR(25),
     recipient VARCHAR(25),
     status INT,
-
+    time DATETIME
     PRIMARY KEY (sender, recipient),
     FOREIGN KEY (sender) REFERENCES tableUsers(username),
     FOREIGN KEY (recipient) REFERENCES tableUsers(username)
 );
+
 
 CREATE TABLE IF NOT EXISTS portfolios (
     pid INT GENERATED ALWAYS AS IDENTITY,
@@ -52,6 +53,7 @@ CREATE TABLE IF NOT EXISTS sharedWith (
     FOREIGN KEY (friend) REFERENCES tableUsers(username),
     FOREIGN KEY (sid, owner) REFERENCES stocklists(sid, owner)
 );
+
 
 CREATE TABLE IF NOT EXISTS stock (
     symbol VARCHAR(8),
