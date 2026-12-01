@@ -20,7 +20,8 @@ These are the API schema, they describe data sent and received from the frontend
 example you will a list of friends in the form of ORM, you convert them to Pydantic classes, which will automatically convert to JSON when sent to frontend
 schemes can be used for multiple functions e.g. "FriendData" can be used to send a list a friends or a list of friend requests back to the frontend
 """
-#uvicorn main:api --reload --host 127.0.0.1 --port 8000
+# uvicorn main:api --reload --host 127.0.0.1 --port 8000
+
 
 class LoginSend(BaseModel):
     # the above will help in converting from ORM class to Pydantic later
@@ -28,10 +29,12 @@ class LoginSend(BaseModel):
     username: str
     password: str
 
+
 class SingleUser(BaseModel):
     # this class doesn't have model_config since i intend to use this scheme to send frontend data to backend, not the other way around
     # must match name in the frontend. don't worry about this i will make sure they match. just use a convenient name if you are creating a scheme.
     username: str
+
 
 class FriendData(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -39,28 +42,36 @@ class FriendData(BaseModel):
 
     recipient: str
 
+
 class SingleStock(BaseModel):
-    stock:str
+    stock: str
+
 
 class StockPort(BaseModel):
     id: int
     username: str
+
+class StockPortExtra(BaseModel):
+    id: int
+    username: str
+    ispub:bool
 class PortResp(BaseModel):
-  
 
     id: int
     username: str
-    cash:float
+    cash: float
+
 
 class StockAddRem(BaseModel):
-    
-    id: int 
+
+    id: int
     username: str
     symbol: str
     shares: int
 
+
 class PortAddRem(BaseModel):
-    id: int 
+    id: int
     username: str
     symbol: str
     shares: int
@@ -68,11 +79,12 @@ class PortAddRem(BaseModel):
     ispurchase: bool
     time: datetime
 
+
 class StockListShare(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-    id: int = Field(validation_alias=AliasChoices("pid", "sid"))
+    id: int 
     username: str
     recipient: str
+
 
 class ReviewAttempt(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -81,11 +93,13 @@ class ReviewAttempt(BaseModel):
     author: str
     text: str
 
+
 class PortfolioMoneyAdd(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     pid: int
     cash: float
     isAdd: bool
+
 
 class StockHistoryScheme(BaseModel):
     symbol: str
@@ -96,10 +110,12 @@ class StockHistoryScheme(BaseModel):
     close: float
     volume: int
 
+
 class StockStatRequest(BaseModel):
     symbol: str
     startDate: date
     endDate: date
+
 
 # Decided to choose range to be an int that represents the number of days to predict into the future
 # So range = 1 means one day, 30 is a month, 365 is a year, etc.
@@ -107,31 +123,38 @@ class StockPredictRequest(BaseModel):
     symbol: str
     range: int
 
+
 class CovRquest(BaseModel):
-    isPort:bool
-    id:int
+    isPort: bool
+    id: int
     symbol: str
     startDate: date
     endDate: date
+
 
 class VarianceBetaResponse(BaseModel):
     variance: float
     beta: float
 
+
 class TransactionResponse(BaseModel):
-    symbol : str
-    time :datetime
-    shares : int
-    cost : float
+    symbol: str
+    time: datetime
+    shares: int
+    cost: float
     ispurchase: bool
 
+
 class CovarianceResponse(BaseModel):
-    symbol1:str
-    symbol2:str
-    cov:float
+    symbol1: str
+    symbol2: str
+    cov: float
+
+
 class StoredInResponse(BaseModel):
-    symbol:str
-    share:int
+    symbol: str
+    share: int
+
 
 """
 End of API schema definitions
@@ -140,44 +163,88 @@ End of API schema definitions
 api.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:8001", "http://localhost:5173"],
-    
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-#TESTED
+
+# TESTED
 @api.get("/test")
 def testy():
     return True
 
-@api.post("/createUser") #TESTED
+
+@api.post("/createUser")  # TESTED
 def createUser(data: LoginSend, db: Session = Depends(makeSession)):
     print("we reached login")
-    req = db.get(Users, (data.username))
-    if req is None:
-        u = Users(data.username, data.password)
-        db.add(u)
+    # req = db.get(Users, (data.username))
+    try:
+        result = (
+            db.execute(
+                text("""
+            SELECT *
+            FROM tableusers
+            WHERE username = :username
+        """),
+                {"username": data.username},
+            )
+            .mappings()
+            .one_or_none()
+        )
+    except MultipleResultsFound:
+        return False
+    if result is None:
+        # u = Users(data.username, data.password)
+        result = db.execute(
+            text("""
+        INSERT INTO tableusers (username, password)
+        VALUES (:username, :password)
+    """),
+            {"username": data.username, "password": data.password},
+        )
+
         db.commit()
         return True
     return False
+
 
 # TESTED
 @api.post("/validateUser")
 def validateUser(data: LoginSend, db: Session = Depends(makeSession)):
 
-    req = db.get(Users, (data.username))
-    if req is not None and req.password == data.password:
+    # req = db.get(Users, (data.username))
+
+    try:
+        result = (
+            db.execute(
+                text("""
+            SELECT *
+            FROM tableusers
+            WHERE username = :username
+        """),
+                {"username": data.username},
+            )
+            .mappings()
+            .one_or_none()
+        )
+    except MultipleResultsFound:
+        return False
+
+    if result is not None and result["password"] == data.password:
         return True
     return False
 
+
 # THE BELOW FUNCTION USES THE ORM (to database operations with pure python) You can use pure sql as well.
 
-#TESTED
+
+# TESTED
 # when you need to distinguish users, do the below. in real life this is stupid but we dont care
 # basically, a user's browsier will identify themselves though just sending its username, we capture that variable through {username}
 # this is a bad design cuz a bad actor can just fake being another user by changing the username in the url, but i don't think this matters since this is a database course not a cybersecurity course
-@api.get("/getFriends/{username}", response_model=list[FriendData]
+@api.get(
+    "/getFriends/{username}", response_model=list[FriendData]
 )  # response model just says how will the data look when returned to the frontend
 def getFriends(username: str, db: Session = Depends(makeSession)):
     # most if not all functions should include the above variable which is db: Session=Depends(makeSession)
@@ -186,13 +253,20 @@ def getFriends(username: str, db: Session = Depends(makeSession)):
     # this is an instruction to select all rows where the user is a sender/recipient for a friend request and the request is accepted i.e. status = 1
     # it also only selects the username and recipient columns
     #
-    s = (
-        select(Friends)
-        .where(
-            ((Friends.sender == username) | (Friends.recipient == username))
-            & (Friends.status == 1)
+    # s = (select(Friends).where(((Friends.sender == username) | (Friends.recipient == username))& (Friends.status == 1)).options(load_only(Friends.sender, Friends.recipient)))
+    result = (
+        db.execute(
+            text("""
+            SELECT *
+            FROM friends
+            WHERE (sender = :username
+            OR recipient = :username)
+            AND status = 1
+        """),
+            {"username": username},
         )
-        .options(load_only(Friends.sender, Friends.recipient))
+        .mappings()
+        .all()
     )
 
     # scalars just executes the selection defined above unpacks the result into a list of "Friends" objects defined in database.py
@@ -202,17 +276,19 @@ def getFriends(username: str, db: Session = Depends(makeSession)):
     # according to my good friend google, its just uninitiliazed, but if you try to access it, the library will make a call to get the actual value from the database
 
     # so now we just have a list of "Friends" objects, which we can use to display a list of friends
-    ls = db.scalars(s).all()
+    # ls = db.scalars(s).all()
 
     # convert to pydantic objects
     newls = [
-        FriendData.model_validate(friend) for friend in ls
+        FriendData(sender=friend["sender"], recipient=friend["recipient"])
+        for friend in result
     ]  # for every ORM object in ls, convert it to a Pydantic obj (my pydnatic class exludes status about friends)
     # need to convert to pydantic cuz pydantic is converted to JSON when i return the list to the frontend (see response_model above)
 
     return newls  # return the value yipee. looks complicated at frist but really nothing crazy
 
-#TESTED
+
+# TESTED
 @api.post("/sendFriendRequest/{username}")
 def addFriend(
     username: str, friend: SingleUser, db: Session = Depends(makeSession)
@@ -221,39 +297,106 @@ def addFriend(
     # as a reminder data can be sent to a server via the url and via the POST body. POST used for more than just a piece of data, like lists
 
     # check if already an existing friend request before adding a friend request
-    
-    s =db.get(Friends,(username,friend.username))
-   
-    print("len is %")
+
+    # s = db.get(Friends, (username, friend.username))
     try:
-        if  username != friend.username:
-            if s is None:
+        result = (
+            db.execute(
+                text("""
+            SELECT *
+            FROM friends
+            WHERE sender = :sender
+            AND recipient =:accepter
+        """),
+                {"sender": username, "accepter": friend.username},
+            )
+            .mappings()
+            .one_or_none()
+        )
+    except MultipleResultsFound:
+        return False
+    print("len is %")
+
+    try:
+        if username != friend.username:
+            if result is None:
                 # inserting objects is just creating the ORM object then adding it to the database ohyea
 
-                a = Friends(username, friend.username, 0)
-                db.add(a)
+                # a = Friends(username, friend.username, 0)
+                # db.add(a)
+                result = db.execute(
+                    text("""
+        INSERT INTO friends (sender, recipient, status)
+        VALUES (:sender, :recipient, :status)
+        RETURNING *
+    """),
+                    {"sender": username, "recipient": "friend.username", "status": 0},
+                )
+
                 db.commit()
                 return True
-            elif s.status == -1 and (datetime.now() - s.time) > timedelta(minutes=5):
-                s.status = 0
-                print ()
+            elif result["status"] == -1 and (
+                datetime.now() - result["time"]
+            ) > timedelta(minutes=5):
+                # s.status = 0
+                result = db.execute(
+                    text("""
+                UPDATE friends
+                SET status = :stat
+                WHERE sender = :sender
+                AND recipient = :accepter
+                    
+                """),
+                    {"stat": 0, "sender": username, "accepter": friend.username},
+                )
+
                 db.commit()
                 return True
     except IntegrityError as e:
         db.rollback()
         print("non existing user")
-          # post requests can also return data just like get requets. here i just return based on success of sending a friend requet
+        # post requests can also return data just like get requets. here i just return based on success of sending a friend requet
     return False
     # already sent a request or invalid user or already friends!
 
-#TESTED
-@api.post("/acceptFriendRequest/{username}")
-def acceptFriend(username: str, recipient: SingleUser, db: Session = Depends(makeSession)):
-    req = db.get(Friends, (recipient.username, username))
 
-    if req is not None:
-        if req.status == 0:
-            req.status = 1
+# TESTED
+@api.post("/acceptFriendRequest/{username}")
+def acceptFriend(
+    username: str, recipient: SingleUser, db: Session = Depends(makeSession)
+):
+    # req = db.get(Friends, (recipient.username, username))
+
+    try:
+        result = (
+            db.execute(
+                text("""
+            SELECT *
+            FROM friends
+            WHERE sender = :sender
+            AND recipient =:accepter
+        """),
+                {"sender": recipient.username, "accepter": username},
+            )
+            .mappings()
+            .one_or_none()
+        )
+    except MultipleResultsFound:
+        return False
+
+    if result is not None:
+        if result["status"] == 0:
+            # req.status = 1
+            result = db.execute(
+                text("""
+        UPDATE friends
+        SET status = :stat
+        WHERE sender = :sender
+        AND recipient = :accepter
+       
+    """),
+                {"stat": 1, "sender": recipient.username, "accepter": username},
+            )
             db.commit()
             return True
         else:
@@ -262,190 +405,548 @@ def acceptFriend(username: str, recipient: SingleUser, db: Session = Depends(mak
         print("no such incoming request")
     return False
 
-#tested
+
+# tested
 @api.post("/denyFriendRequest/{username}")
-def denyFriend(username: str, recipient: SingleUser, db: Session = Depends(makeSession)):
+def denyFriend(
+    username: str, recipient: SingleUser, db: Session = Depends(makeSession)
+):
 
-    req = db.get(Friends, (recipient.username, username))
+    # req = db.get(Friends, (recipient.username, username))
+    try:
+        result = (
+            db.execute(
+                text("""
+            SELECT *
+            FROM friends
+            WHERE sender =:sender
+            AND recipient =:recipient
+        """),
+                {"sender": recipient.username, "recipient": username},
+            )
+            .mappings()
+            .one_or_none()
+        )
+    except MultipleResultsFound:
+        return False
+    if result is not None:
 
-    if req is not None:
-        
-        if req.status == 0:
-            req.status = -1
-            req.time = datetime.now()
+        if result["status"] == 0:
+
+            result = db.execute(
+                text("""
+                UPDATE friends
+                SET status = :stat,
+                time = :time
+                WHERE sender = :sender
+                AND recipient = :accepter
+                
+            """),
+                {
+                    "stat": -1,
+                    "sender": recipient.username,
+                    "accepter": username,
+                    "time": datetime.now(),
+                },
+            )
+            # req.status = -1
+            # req.time = datetime.now()
             db.commit()
             return True
         print("already friends or no rquest")
 
     return False
 
-#TESTED
+
+# TESTED
 @api.get("/getIncomingRequests/{username}", response_model=list[FriendData])
 def getIncomingFriendRequests(username: str, db: Session = Depends(makeSession)):
 
-    s = (
-        select(Friends)
-        .where((Friends.recipient == username) & (Friends.status == 0))
-        .options(load_only(Friends.sender, Friends.recipient))
+    # s = (select(Friends).where((Friends.recipient == username) & (Friends.status == 0)).options(load_only(Friends.sender, Friends.recipient)))
+    result = (
+        db.execute(
+            text("""
+        SELECT *
+        FROM friends
+        WHERE recipient = :username
+        AND status = :status
+    """),
+            {"username": username, "status": 0},
+        )
+        .mappings()
+        .all()
     )
 
-    ls = db.scalars(s).all()
-
-    newls = [FriendData.model_validate(item) for item in ls]
+    newls = [
+        FriendData(sender=item["sender"], recipient=item["recipient"])
+        for item in result
+    ]
     return newls
 
-#TESTED sorta
+
+# TESTED sorta
 # UNFINSIHED, more cleanup for later (maybe resolved)
 @api.post("/removeFriend/{username}")
-def removeFriend(username: str, recipient: SingleUser, db: Session = Depends(makeSession)):
-    req = db.get(Friends, (recipient.username, username))
-    if req is None:
-        req = db.get(Friends, (username, recipient.username))
+def removeFriend(
+    username: str, recipient: SingleUser, db: Session = Depends(makeSession)
+):
+    # req = db.get(Friends, (recipient.username, username))
+    try:
+        result = (
+            db.execute(
+                text("""
+            SELECT *
+            FROM friends
+            WHERE sender =:sender
+            AND recipient =:recipient
+        """),
+                {"sender": recipient.username, "recipient": username},
+            )
+            .mappings()
+            .one_or_none()
+        )
+    except MultipleResultsFound:
+        result = None
+
+        # req = db.get(Friends, (username, recipient.username))
+    if result is None:
+        try:
+            result = (
+                db.execute(
+                    text("""
+                SELECT *
+                FROM friends
+                WHERE sender =:sender
+                AND recipient =:recipient
+            """),
+                    {"sender": username, "recipient": recipient.username},
+                )
+                .mappings()
+                .one_or_none()
+            )
+        except MultipleResultsFound:
+            result = None
+    print(result)
     ### delete shared with and reviews
-    if req is not None:
-        if req.status == 1:
-            req.status = -1
-            req.time = datetime.now()
+    if result is not None:
+        if result["status"] == 1:
+            print("trying del")
+            # req.status = -1
+            # req.time = datetime.now()
+            result = db.execute(
+                text("""
+        UPDATE friends
+        SET status =:status,
+        time =:time
+        WHERE sender =:sender
+        AND recipient =:recipient
+    """),
+                {
+                    "status": -1,
+                    "time": (datetime.now()),
+                    "sender": result["sender"],
+                    "recipient": result["recipient"],
+                },
+            )
+
             db.commit()
 
-        delShared = delete(SharedWith).where( or_ (and_(SharedWith.owner==username, SharedWith.friend == recipient.username),and_(SharedWith.friend==username, SharedWith.owner == recipient.username) ))
-        delReview = delete(Reviews).where( or_ (and_(Reviews.owner==username, Reviews.author == recipient.username),and_(Reviews.author==username, Reviews.owner == recipient.username) ))
-        db.execute(delShared)
-        db.execute(delReview)
+        """ delShared = delete(SharedWith).where(
+            or_(
+                and_(
+                    SharedWith.owner == username,
+                    SharedWith.friend == recipient.username,
+                ),
+                and_(
+                    SharedWith.friend == username,
+                    SharedWith.owner == recipient.username,
+                ),
+            )
+        )
+        delReview = delete(Reviews).where(
+            or_(
+                and_(Reviews.owner == username, Reviews.author == recipient.username),
+                and_(Reviews.author == username, Reviews.owner == recipient.username),
+            )
+        ) """
+        # db.execute(delShared)
+        # db.execute(delReview)
+        db.execute(
+            text("""
+        DELETE FROM sharedwith
+        WHERE (owner =:username AND friend =:recipient)
+        OR
+        (owner =:recipient AND friend =:username)
+    """),
+            {"username": username, "recipient": recipient.username},
+        )
+        db.execute(
+            text("""
+                DELETE FROM reviews
+                WHERE (owner =:username AND author =:recipient)
+                OR
+                (owner =:recipient AND author =:username)
+            """),
+            {"username": username, "recipient": recipient.username},
+        )
         db.commit()
         return True
     print("no friend connection found")
     return False
 
 
-
-
-#TESTED
+# TESTED
 @api.post("/createStocklist/{username}")
 def createStockList(username: str, db: Session = Depends(makeSession)):
-    sl = StockLists(owner=username, is_public=True)
-    db.add(sl)
+    # sl = StockLists(owner=username, is_public=True)
+    # db.add(sl)
+    result = db.execute(
+        text("""
+        INSERT INTO stocklists ( owner, is_public)
+        VALUES (:owner, :is_public)
+        RETURNING *
+    """),
+        {"owner": username, "is_public": True},
+    )
+
     db.commit()
     return True
 
-#TESTED
+
+# TESTED
 @api.post("/createStockListPriv/{username}")
 def createStockList(username: str, db: Session = Depends(makeSession)):
-    sl = StockLists(owner=username, is_public=False)
-    db.add(sl)
+    result = db.execute(
+        text("""
+            INSERT INTO stocklists ( owner, is_public)
+            VALUES (:owner, :is_public)
+            RETURNING *
+        """),
+        {"owner": username, "is_public": False},
+    )
+
     db.commit()
     return True
 
-#TESTED sorta
+
+# TESTED sorta
 # STILL NEED MORE CLEANUP, UNFINISHED (resovled)
 @api.post("/deleteStockList/{username}")
-def deleteStocklist(username: str, data:StockPort, db: Session = Depends(makeSession)):
-    #delete reviews, shared with, and stored in
-    req = db.get(StockLists, (data.id, username))
-    if req is not None:
-        
-        delShared = delete(SharedWith).where( and_(SharedWith.owner ==username, SharedWith.sid == data.id ))
-        delReview = delete(Reviews).where(and_(Reviews.owner == username, Reviews.sid == data.id))
-        delStoredIn = delete(StoredInStocklist).where(and_(StoredInStocklist.sid == data.id, StoredInStocklist.owner == username ))
-        delCacheStock = delete(CachedInWhat).where(and_(CachedInWhat.isfolio == False),CachedInWhat.id == data.id,CachedInWhat.owner == username )
+def deleteStocklist(username: str, data: StockPort, db: Session = Depends(makeSession)):
+    # delete reviews, shared with, and stored in
+    # req = db.get(StockLists, (data.id, username))
+    try:
+        result = (
+            db.execute(
+                text("""
+            SELECT *
+            FROM stocklists
+            WHERE sid =:sid
+            AND owner =:owner
+        """),
+                {"sid": data.id, "owner": username},
+            )
+            .mappings()
+            .one_or_none()
+        )
+    except MultipleResultsFound:
+        result = None
+    if result is not None:
+        """
+        delShared = delete(SharedWith).where(
+            and_(SharedWith.owner == username, SharedWith.sid == data.id)
+        )
+        delReview = delete(Reviews).where(
+            and_(Reviews.owner == username, Reviews.sid == data.id)
+        )
+        delStoredIn = delete(StoredInStocklist).where(
+            and_(StoredInStocklist.sid == data.id, StoredInStocklist.owner == username)
+        )
+        delCacheStock = delete(CachedInWhat).where(
+            and_(CachedInWhat.isfolio == False),
+            CachedInWhat.id == data.id,
+            CachedInWhat.owner == username,
+        )
         db.execute(delCacheStock)
         db.execute(delShared)
         db.execute(delReview)
         db.execute(delStoredIn)
+
         db.commit()
         db.delete(req)
         db.commit()
+        """
+        db.execute(
+            text("""
+                DELETE FROM sharedwith
+                WHERE owner =:username AND sid =:sid
+            """),
+            {"username": username, "sid": data.id},
+        )
+
+        db.execute(
+            text("""
+                        DELETE FROM reviews
+                        WHERE owner =:username AND sid =:sid
+                    """),
+            {"username": username, "sid": data.id},
+        )
+        db.execute(
+            text("""
+                        DELETE FROM storedinstocklist
+                        WHERE owner =:username AND sid =:sid
+                    """),
+            {"username": username, "sid": data.id},
+        )
+        db.commit()
+        db.execute(
+            text("""
+                    DELETE FROM cachedinwhat
+                    WHERE isfolio=:isfolio AND id=:id AND owner=:owner
+                """),
+            {"owner": username, "id": data.id, "isfolio": False},
+        )
+        db.commit()
+
         return True
     return False
 
-@api.get ("/getStoredInStocklist/{username}/{a}", response_model=list[StoredInResponse])
-def getShareStocklist(
-    username: str, a: str, db: Session = Depends(makeSession)
-):
+
+@api.get("/getStoredInStocklist/{username}/{a}", response_model=list[StoredInResponse])
+def getShareStocklist(username: str, a: str, db: Session = Depends(makeSession)):
     print("storeidnreq")
-    s = select(StoredInStocklist).where(
-        and_(StoredInStocklist.owner == username, StoredInStocklist.sid == int(a))
+    # s = select(StoredInStocklist).where(and_(StoredInStocklist.owner == username, StoredInStocklist.sid == int(a)))
+    # ls = db.scalars(s).all()
+    result = (
+        db.execute(
+            text("""
+            SELECT *
+            FROM storedinstocklist
+            WHERE owner = :username
+            AND sid = :sid
+        """),
+            {"username": username, "sid": int(a)},
+        )
+        .mappings()
+        .all()
     )
-    ls = db.scalars(s).all()
 
-    newls = [StoredInResponse(symbol=item.symbol, share=item.shares) for item in ls]
+    newls = [
+        StoredInResponse(symbol=item["symbol"], share=item["shares"]) for item in result
+    ]
     return newls
-@api.get ("/getStoredInFolio/{username}/{a}", response_model=list[StoredInResponse])
-def getShareStocklist(
-    username: str, a: str, db: Session = Depends(makeSession)
-):
+
+
+@api.get("/getStoredInFolio/{username}/{a}", response_model=list[StoredInResponse])
+def getShareStocklist(username: str, a: str, db: Session = Depends(makeSession)):
     print("storeidnreq")
-    s = select(StoredInPortfolio).where(
-        and_(StoredInPortfolio.owner == username, StoredInPortfolio.pid == int(a))
+    # s = select(StoredInPortfolio).where(and_(StoredInPortfolio.owner == username, StoredInPortfolio.pid == int(a)))
+    # ls = db.scalars(s).all()
+    result = (
+        db.execute(
+            text("""
+                SELECT *
+                FROM storedinportofolio
+                WHERE owner = :username
+                AND pid = :pid
+            """),
+            {"username": username, "pid": int(a)},
+        )
+        .mappings()
+        .all()
     )
-    ls = db.scalars(s).all()
 
-    newls = [StoredInResponse(symbol=item.symbol, share=item.shares) for item in ls]
+    newls = [
+        StoredInResponse(symbol=item["symbol"], share=item["shares"]) for item in result
+    ]
     return newls
 
-#TESTED
+
+# TESTED
 @api.post("/changeShareStockList/{username}")
 def changeShareStocklist(
     username: str, data: StockAddRem, db: Session = Depends(makeSession)
 ):
-    req = db.get(StockLists, (data.id,username))
-    add = 1 
-    if(data.shares <0):
+    # req = db.get(StockLists, (data.id, username))
+    try:
+        result = (
+            db.execute(
+                text("""
+            SELECT *
+            FROM stocklists
+            WHERE sid =:sid
+            AND owner =:owner
+        """),
+                {"sid": data.id, "owner": username},
+            )
+            .mappings()
+            .one_or_none()
+        )
+    except MultipleResultsFound:
+        result = None
+    add = 1
+    if data.shares < 0:
         add = 0
         data.shares *= -1
-    
 
-    if req is not None:
-        isAlrIn = db.get(StoredInStocklist, (data.id, username, data.symbol,))
+    if result is not None:
+        # isAlrIn = db.get(StoredInStocklist, (data.id,username,data.symbol,),)
+        try:
+            isAlrIn = (
+                db.execute(
+                    text("""
+                SELECT *
+                FROM storedinstocklist
+                WHERE sid =:sid
+                AND owner =:owner
+                AND symbol =:symbol
+            """),
+                    {"sid": data.id, "owner": username, "symbol": data.symbol},
+                )
+                .mappings()
+                .one_or_none()
+            )
+        except MultipleResultsFound:
+            result = None
         if isAlrIn is None:
             if add == 1:
-                toAdd = StoredInStocklist(
-                    data.id, data.username, data.symbol, data.shares
-                )
-                db.add(toAdd)
+                # toAdd = StoredInStocklist(data.id, data.username, data.symbol, data.shares )
+                # db.add(toAdd)
+                print("try add stock")
+                db.execute(text("""
+                    INSERT INTO storedinstocklist ( sid, owner,symbol,shares)
+                    VALUES (:sid, :owner,:symbol,:shares)
+                    RETURNING *
+                """),
+                {
+                    "sid": data.id,
+                    "owner": data.username,
+                    "symbol": data.symbol,
+                    "shares": data.shares,
+                })
                 db.commit()
             else:
                 return False
         else:
             if add == 1:
-                isAlrIn.shares += data.shares
+                # isAlrIn.shares += data.shares
+                db.execute(
+                    text("""
+            UPDATE storedinstocklist
+            SET shares = shares + :datashares
+            WHERE sid = :sid
+            AND owner = :owner
+            AND symbol = :symbol
+                
+            """),
+                    {
+                        "datashares": data.shares,
+                        "sid": data.id,
+                        "owner": username,
+                        "symbol": data.symbol,
+                    },
+                )
                 db.commit()
             else:
-                temp = isAlrIn.shares - data.shares
+                temp = isAlrIn["shares"] - data.shares
                 if temp > 0:
-                    isAlrIn.shares = temp
+                    # isAlrIn.shares = temp
+                    db.execute(
+                        text("""
+                    UPDATE storedinstocklist
+                    SET shares = :datashares
+                    WHERE sid = :sid
+                    AND owner = :owner
+                    AND symbol = :symbol
+                        
+                    """),
+                        {
+                            "datashares": temp,
+                            "sid": data.id,
+                            "owner": username,
+                            "symbol": data.symbol,
+                        },
+                    )
                     db.commit()
                 else:
-                    db.delete(isAlrIn)
+                    # db.delete(isAlrIn)
+                    db.execute(
+                        text("""
+                    DELETE FROM storedinstocklist
+                    WHERE sid =:sid
+                    AND owner =:owner
+                    AND symbol =:symbol"""),
+                        {"sid": data.id, "owner": username, "symbol": data.symbol},
+                    )
+
                     db.commit()
         return True
     return False
 
-def checkIsFriend(person: str, otherPerson: str, db: Session):
-    s = select(Friends).where(
-        (
-            (Friends.sender == person) & (Friends.recipient == otherPerson)
-            | (Friends.sender == otherPerson) & (Friends.recipient == person)
-        )
-        & (Friends.status == 1)
-    )
-    ls = db.scalars(s).all()
-    return len(ls) > 0
 
-#TESTED
+def checkIsFriend(person: str, otherPerson: str, db: Session):
+    #s = select(Friends).where(((Friends.sender == person) & (Friends.recipient == otherPerson) | (Friends.sender == otherPerson) & (Friends.recipient == person))& (Friends.status == 1))
+    #ls = db.scalars(s).all()
+    result = (
+                db.execute(
+                    text("""
+                SELECT *
+                FROM friends
+                WHERE (sender =:sender
+                AND recipient =:recipient)
+                OR
+                (sender =:recipient
+                AND recipient =:sender)
+                AND status =:status
+            """),
+                    {"sender": person, "recipient": otherPerson,"status":1},
+                )
+                .all()
+            )
+    return len(result) > 0
+
+
+# TESTED
 @api.post("/shareStockList/{username}")
-def shareStockList(username: str, data: StockListShare, db: Session = Depends(makeSession)):
-    isFr = checkIsFriend(username, data.recipient,db)
+def shareStockList(
+    username: str, data: StockListShare, db: Session = Depends(makeSession)
+):
+    isFr = checkIsFriend(username, data.recipient, db)
     # verify friend
-    req = db.get(SharedWith, (data.id, username, data.recipient))
-    if req is None and isFr == True:
-        sh = SharedWith(data.id, username, data.recipient)
-        db.add(sh)
+    #req = db.get(SharedWith, (data.id, username, data.recipient))
+    try:
+        result = (
+            db.execute(
+                text("""
+            SELECT *
+            FROM sharedwith
+            WHERE sid =:sid
+            AND owner =:owner
+            AND friend =:friend
+        """),
+                {"sid": data.id, "owner": username, "friend": data.recipient},
+            )
+            .mappings()
+            .one_or_none()
+        )
+    except MultipleResultsFound:
+        result = None
+    if result is None and isFr == True:
+        #sh = SharedWith(data.id, username, data.recipient)
+        #db.add(sh)
+        db.execute(
+                text("""
+            INSERT INTO sharedwith (sid, owner, friend)
+            VALUES (:sid, :owner, :friend)
+        """),
+                {"sid": data.id, "owner": username, "friend": data.recipient},
+            )
         db.commit()
         return True
     return False
 
-#TESTED
+
+# TESTED
 @api.get("/getSharedStockLists/{username}", response_model=list[StockPort])
 def getSharedStockLists(username: str, db: Session = Depends(makeSession)):
     sharedMe = select(SharedWith).where(SharedWith.friend == username).subquery()
@@ -454,11 +955,12 @@ def getSharedStockLists(username: str, db: Session = Depends(makeSession)):
         and_(StockLists.owner == sharedMe.c.owner, StockLists.sid == sharedMe.c.sid),
     )
     ls = db.scalars(s).all()
-    
-    newls = [StockPort(id=item.sid,username=item.owner) for item in ls]
+
+    newls = [StockPort(id=item.sid, username=item.owner) for item in ls]
     return newls
 
-#TESTED
+
+# TESTED
 @api.get("/getPublicStockLists/{username}", response_model=list[StockPort])
 def getPublicStockLists(username: str, db: Session = Depends(makeSession)):
     s = select(StockLists).where(
@@ -466,31 +968,33 @@ def getPublicStockLists(username: str, db: Session = Depends(makeSession)):
     )
     ls = db.scalars(s).all()
 
-    newls = [StockPort(id=item.sid,username=item.owner) for item in ls]
+    newls = [StockPort(id=item.sid, username=item.owner) for item in ls]
     return newls
 
-#TESTED
-@api.get("/getMyStockList/{username}", response_model=list[StockPort])
+
+# TESTED
+@api.get("/getMyStockList/{username}", response_model=list[StockPortExtra])
 def getMyStockLists(username: str, db: Session = Depends(makeSession)):
 
-    s = select(StockLists).where(
-        and_( StockLists.owner == username)
-    )
+    s = select(StockLists).where(and_(StockLists.owner == username))
     ls = db.scalars(s).all()
 
-    newls = [StockPort(id=item.sid,username=item.owner) for item in ls]
+    newls = [StockPortExtra(id=item.sid, username=item.owner,ispub=item.is_public) for item in ls]
     return newls
 
-#TESTED
+
+# TESTED
 @api.post("/leaveAReview/{username}")
 def leaveReview(username: str, data: ReviewAttempt, db: Session = Depends(makeSession)):
-    superch = db.get(StockLists, (data.sid,data.owner))
-    
-    ch1 = db.get(SharedWith,(data.sid, data.owner, data.author))
-    if superch is not None and ((ch1 is not None and superch.is_public == False) or superch.is_public == True):
-        ch2 = db.get(Reviews,(data.owner, data.sid, data.author))
+    superch = db.get(StockLists, (data.sid, data.owner))
+
+    ch1 = db.get(SharedWith, (data.sid, data.owner, data.author))
+    if superch is not None and (
+        (ch1 is not None and superch.is_public == False) or superch.is_public == True
+    ):
+        ch2 = db.get(Reviews, (data.owner, data.sid, data.author))
         if ch2 is None:
-            toAdd = Reviews(data.sid,data.owner, data.author, data.text)
+            toAdd = Reviews(data.sid, data.owner, data.author, data.text)
             db.add(toAdd)
             db.commit()
             return True
@@ -499,35 +1003,41 @@ def leaveReview(username: str, data: ReviewAttempt, db: Session = Depends(makeSe
             db.commit()
     return False
 
-#TESTED
+
+# TESTED
 @api.post("/deleteAReview/{username}")
-def deleteReview(username: str, data: ReviewAttempt, db: Session = Depends(makeSession)):
-    superch = db.get(StockLists, (data.sid,data.owner)) 
-    ch1 = db.get(SharedWith,(data.sid, data.owner, data.author))
-    if superch is not None and ((ch1 is not None and superch.is_public == False) or superch.is_public == True):
-        ch2 = db.get(Reviews,(data.owner, data.sid, data.author))
+def deleteReview(
+    username: str, data: ReviewAttempt, db: Session = Depends(makeSession)
+):
+    superch = db.get(StockLists, (data.sid, data.owner))
+    ch1 = db.get(SharedWith, (data.sid, data.owner, data.author))
+    if superch is not None and (
+        (ch1 is not None and superch.is_public == False) or superch.is_public == True
+    ):
+        ch2 = db.get(Reviews, (data.owner, data.sid, data.author))
         if ch2 is not None:
             db.delete(ch2)
             db.commit()
             return True
     return False
 
-class ReviewResponse(BaseModel):
-    author:str
-    text:str
 
-#TESTED
-@api.get("/getReviewOn/{username}/{id}",response_model=list[ReviewAttempt])
-def deleteReview(
-    username: str, id:str, db: Session = Depends(makeSession)
-):
+class ReviewResponse(BaseModel):
+    author: str
+    text: str
+
+
+# TESTED
+@api.get("/getReviewOn/{username}/{id}", response_model=list[ReviewAttempt])
+def deleteReview(username: str, id: str, db: Session = Depends(makeSession)):
 
     s = select(Reviews).where(and_(Reviews.owner == username, Reviews.sid == int(id)))
     ls = db.scalars(s).all()
     newls = [ReviewAttempt.model_validate(item) for item in ls]
     return newls
 
-#TESTED
+
+# TESTED
 @api.get("/getMyReviews/{username}", response_model=list[ReviewAttempt])
 def myReviews(username: str, db: Session = Depends(makeSession)):
     s = select(Reviews).where(Reviews.author == username)
@@ -535,27 +1045,36 @@ def myReviews(username: str, db: Session = Depends(makeSession)):
     newls = [ReviewResponse(author=item.author, text=item.text) for item in ls]
     return newls
 
-#TESTED   
+
+# TESTED
 @api.post("/createPortfolio/{username}")
-def createPortfolio(username: str,  db: Session = Depends(makeSession)):
+def createPortfolio(username: str, db: Session = Depends(makeSession)):
     sl = Portfolios(owner=username, cash=0)
     db.add(sl)
     db.commit()
     return True
 
-#TESTED
+
+# TESTED
 # STILL NEED MORE CLEANUP, UNFINISHED (resolved)
 @api.post("/deletePortfolio/{username}")
-def deletePortfolio(username: str,  data: StockPort, db: Session = Depends(makeSession)):
-    req = db.get(Portfolios, (data.id,username))
+def deletePortfolio(username: str, data: StockPort, db: Session = Depends(makeSession)):
+    req = db.get(Portfolios, (data.id, username))
 
     if req is not None:
-        
-        
-        delStoredIn = delete(StoredInPortfolio).where(and_(StoredInPortfolio.pid == data.id, StoredInPortfolio.owner == username ))
-        delCacheStock = delete(CachedInWhat).where(and_(CachedInWhat.isfolio == True),CachedInWhat.id == data.id,CachedInWhat.owner == username )
-        
-        delTransact = delete(PortTransaction).where(and_(PortTransaction.pid==data.id,PortTransaction.owner==username ))
+
+        delStoredIn = delete(StoredInPortfolio).where(
+            and_(StoredInPortfolio.pid == data.id, StoredInPortfolio.owner == username)
+        )
+        delCacheStock = delete(CachedInWhat).where(
+            and_(CachedInWhat.isfolio == True),
+            CachedInWhat.id == data.id,
+            CachedInWhat.owner == username,
+        )
+
+        delTransact = delete(PortTransaction).where(
+            and_(PortTransaction.pid == data.id, PortTransaction.owner == username)
+        )
         db.execute(delCacheStock)
         db.execute(delStoredIn)
         db.execute(delTransact)
@@ -565,21 +1084,20 @@ def deletePortfolio(username: str,  data: StockPort, db: Session = Depends(makeS
         return True
     return False
 
-#TESTED
+
+# TESTED
 @api.get("/getMyFolio/{username}", response_model=list[StockPort])
 def getMyFolio(username: str, db: Session = Depends(makeSession)):
 
-    s = select(Portfolios).where(
-        and_( Portfolios.owner == username)
-    )
+    s = select(Portfolios).where(and_(Portfolios.owner == username))
     ls = db.scalars(s).all()
 
-    newls = [PortResp(id=item.pid,username=item.owner, cash=item.cash ) for item in ls]
+    newls = [PortResp(id=item.pid, username=item.owner, cash=item.cash) for item in ls]
     return newls
 
 
 @api.get("/getMyFolioCash/{username}/{a}", response_model=float)
-def getMyFolioCash(username: str, a:str, db: Session = Depends(makeSession)):
+def getMyFolioCash(username: str, a: str, db: Session = Depends(makeSession)):
     print("requested cash")
     id = int(a)
     s = db.get(Portfolios, (id, username))
@@ -588,7 +1106,9 @@ def getMyFolioCash(username: str, a:str, db: Session = Depends(makeSession)):
 
 
 def recordTransaction(username: str, data: PortAddRem, db: Session):
-    chck = db.get(PortTransaction, (username, data.id, data.symbol, data.time,data.ispurchase))
+    chck = db.get(
+        PortTransaction, (username, data.id, data.symbol, data.time, data.ispurchase)
+    )
     if chck is None:
         toAdd = PortTransaction(
             username,
@@ -607,21 +1127,24 @@ def recordTransaction(username: str, data: PortAddRem, db: Session):
         db.commit()
     return True
 
-#TESTED
+
+# TESTED
 @api.post("/changeShareFolio/{username}")
-def changeShareFolio(username: str, data: PortAddRem, db: Session = Depends(makeSession)):
-    req = db.get(Portfolios, ( data.id,username))
+def changeShareFolio(
+    username: str, data: PortAddRem, db: Session = Depends(makeSession)
+):
+    req = db.get(Portfolios, (data.id, username))
     add = 0
     if data.ispurchase == True:
         add = 1
     else:
         data.shares *= -1
     if req is not None:
-        isAlrIn = db.get(StoredInPortfolio, (username,data.id, data.symbol))
+        isAlrIn = db.get(StoredInPortfolio, (username, data.id, data.symbol))
         if isAlrIn is None:
             if add == 1:
                 toAdd = StoredInPortfolio(
-                    data.username,data.id, data.symbol, data.shares
+                    data.username, data.id, data.symbol, data.shares
                 )
                 db.add(toAdd)
                 db.commit()
@@ -644,23 +1167,42 @@ def changeShareFolio(username: str, data: PortAddRem, db: Session = Depends(make
         return True
     return False
 
-#TESTED
-@api.get("/getTransactionHistory/{username}/{a}", response_model=list[TransactionResponse])
-def getTransactionHistory(username: str,a:str, db: Session = Depends(makeSession) ):
+
+# TESTED
+@api.get(
+    "/getTransactionHistory/{username}/{a}", response_model=list[TransactionResponse]
+)
+def getTransactionHistory(username: str, a: str, db: Session = Depends(makeSession)):
     print("helo")
     id = int(a)
-    chck = db.get(Portfolios, (id,username))
+    chck = db.get(Portfolios, (id, username))
     if chck is not None:
-        s=  (select(PortTransaction).where(and_(PortTransaction.owner == username), PortTransaction.pid == id)).order_by(PortTransaction.time.desc())
+        s = (
+            select(PortTransaction).where(
+                and_(PortTransaction.owner == username), PortTransaction.pid == id
+            )
+        ).order_by(PortTransaction.time.desc())
         ls = db.scalars(s).all()
-        newls = [TransactionResponse(symbol=item.symbol, time=item.time,shares=item.shares,cost=item.cost,ispurchase=item.ispurchase) for item in ls]
+        newls = [
+            TransactionResponse(
+                symbol=item.symbol,
+                time=item.time,
+                shares=item.shares,
+                cost=item.cost,
+                ispurchase=item.ispurchase,
+            )
+            for item in ls
+        ]
         return newls
-    fake : list[TransactionResponse] = []
+    fake: list[TransactionResponse] = []
     return fake
 
-#TESTED
+
+# TESTED
 @api.post("/changeCashFolio/{username}")
-def changeCashFolio(username: str, data: PortfolioMoneyAdd, db: Session = Depends(makeSession)):
+def changeCashFolio(
+    username: str, data: PortfolioMoneyAdd, db: Session = Depends(makeSession)
+):
     chck = db.get(Portfolios, (data.pid, username))
     if chck is not None:
         if data.isAdd:
@@ -672,63 +1214,95 @@ def changeCashFolio(username: str, data: PortfolioMoneyAdd, db: Session = Depend
     else:
         return False
 
-#TESTED
+
+# TESTED
 @api.post("/addNewStockHistory")
 def addNewStockHistory(data: StockHistoryScheme, db: Session = Depends(makeSession)):
     over = db.get(StockHistory, (data.symbol, data.time))
-    toAdd = StockHistory(data.symbol, data.time, data.open, data.high, data.low, data.close, data.volume)
+    toAdd = StockHistory(
+        data.symbol, data.time, data.open, data.high, data.low, data.close, data.volume
+    )
     print("hello")
     if over is not None:
         db.delete(over)
         db.commit()
     db.add(toAdd)
     db.commit()
-    stockDirty = db.get(Stock,(data.symbol))
+    stockDirty = db.get(Stock, (data.symbol))
     stockDirty.dirty = True
-    covDirtyDel = delete(CachedInWhat).where(or_(CachedInWhat.symbol1 == data.symbol, CachedInWhat.symbol2 == data.symbol ))
+    covDirtyDel = delete(CachedInWhat).where(
+        or_(CachedInWhat.symbol1 == data.symbol, CachedInWhat.symbol2 == data.symbol)
+    )
     db.execute(covDirtyDel)
     db.commit()
     compileStock(db=db)
     return True
-#TESTED
+
+
+# TESTED
 @api.get("/getStockHistory/{sym}", response_model=list[StockHistoryScheme])
-def addNewStockHistory(sym:str, db: Session = Depends(makeSession)):
+def addNewStockHistory(sym: str, db: Session = Depends(makeSession)):
     history = union(
-        select(StockHistory.symbol, StockHistory.time, StockHistory.open, StockHistory.high,StockHistory.low,StockHistory.close,StockHistory.volume).where(StockHistory.symbol == sym),
         select(
-           StockReadOnlyHistory.symbol, StockReadOnlyHistory.time, StockReadOnlyHistory.open, StockReadOnlyHistory.high,StockReadOnlyHistory.low,StockReadOnlyHistory.close,StockReadOnlyHistory.volume).where(StockReadOnlyHistory.symbol == sym)
+            StockHistory.symbol,
+            StockHistory.time,
+            StockHistory.open,
+            StockHistory.high,
+            StockHistory.low,
+            StockHistory.close,
+            StockHistory.volume,
+        ).where(StockHistory.symbol == sym),
+        select(
+            StockReadOnlyHistory.symbol,
+            StockReadOnlyHistory.time,
+            StockReadOnlyHistory.open,
+            StockReadOnlyHistory.high,
+            StockReadOnlyHistory.low,
+            StockReadOnlyHistory.close,
+            StockReadOnlyHistory.volume,
+        ).where(StockReadOnlyHistory.symbol == sym),
     )
 
     ordered = history.order_by(desc(history.c.time))
     ls = db.execute(ordered).all()
-    newls = [ StockHistoryScheme(symbol=item.symbol, time=item.time, open = item.open, high=item.high, low=item.low,close=item.close, volume=item.volume) for item in ls]
+    newls = [
+        StockHistoryScheme(
+            symbol=item.symbol,
+            time=item.time,
+            open=item.open,
+            high=item.high,
+            low=item.low,
+            close=item.close,
+            volume=item.volume,
+        )
+        for item in ls
+    ]
     return newls
-
-
 
 
 @api.get("/individualStock", response_model=list[SingleStock])
-def individualStock( db: Session = Depends(makeSession)):
-    s = (select(Stock))
+def individualStock(db: Session = Depends(makeSession)):
+    s = select(Stock)
     ls = db.scalars(s).all()
-    
+
     newls = [SingleStock(stock=item.symbol) for item in ls]
     return newls
 
+
 # unfinshed, still need beta + variance
-#Tested
+# Tested
 @api.post("/compileStock")
 def compileStock(db: Session = Depends(makeSession)):
     s = select(StockHistory.symbol).distinct()
-    
+
     ls = db.scalars(s).all()
     a = datetime.strptime("2005-12-04", "%Y-%m-%d").date()
     print(a)
     for item in ls:
         ch = db.get(Stock, item)
-        
+
         if ch is None:
-            toAdd = Stock(item, 0,0, True, a,a)
+            toAdd = Stock(item, 0, 0, True, a, a)
             db.add(toAdd)
             db.commit()
 
@@ -775,12 +1349,17 @@ def getMarketVariance(data: StockStatRequest, db: Session):
     return var
 """
 
+
 # must disclose that I had LLM assist in debugging and learning about lag
 @api.post("/variationAndBeta", response_model=VarianceBetaResponse)
 def getVariationAndBeta(data: StockStatRequest, db: Session = Depends(makeSession)):
-    cacheTry = db.get(Stock,data.symbol )
-    if cacheTry.dirty == False and cacheTry.starttimecache == data.startDate and cacheTry.endtimecache == data.endDate:
-        cacheRet = VarianceBetaResponse( variance=cacheTry.variance,beta=cacheTry.beta)
+    cacheTry = db.get(Stock, data.symbol)
+    if (
+        cacheTry.dirty == False
+        and cacheTry.starttimecache == data.startDate
+        and cacheTry.endtimecache == data.endDate
+    ):
+        cacheRet = VarianceBetaResponse(variance=cacheTry.variance, beta=cacheTry.beta)
         print("cache hit, heheehaw")
         return cacheRet
     history = union(
@@ -792,7 +1371,9 @@ def getVariationAndBeta(data: StockStatRequest, db: Session = Depends(makeSessio
         ),
     ).subquery()
 
-    previous_close = func.lag(history.c.close).over(partition_by=history.c.symbol, order_by=history.c.time)
+    previous_close = func.lag(history.c.close).over(
+        partition_by=history.c.symbol, order_by=history.c.time
+    )
     # order by time cuz want yesterdays value copmared
     # partition by symbol cuz don't want to get another stocks highest time when getting first time of a stock
     returns = select(
@@ -840,7 +1421,7 @@ def getVariationAndBeta(data: StockStatRequest, db: Session = Depends(makeSessio
     else:
         beta = covariance / market_variance
     if stock_variance is None:
-        stock_variance=0
+        stock_variance = 0
     cacheTry.dirty = False
     cacheTry.variance = stock_variance
     cacheTry.beta = beta
@@ -849,99 +1430,147 @@ def getVariationAndBeta(data: StockStatRequest, db: Session = Depends(makeSessio
     db.commit()
     return VarianceBetaResponse(variance=stock_variance, beta=beta)
 
-#TESTED
+
+# TESTED
 @api.post("/matrix/{username}", response_model=list[CovarianceResponse])
-def getCovMatrix(username:str, data: CovRquest, db: Session = Depends(makeSession)):
-    result : list[CovarianceResponse] = []
+def getCovMatrix(username: str, data: CovRquest, db: Session = Depends(makeSession)):
+    result: list[CovarianceResponse] = []
     if data.isPort:
-        uniqStock = select(StoredInPortfolio.symbol).distinct().where(and_(StoredInPortfolio.owner ==username,StoredInPortfolio.pid == data.id))
-    else: 
-        uniqStock = select(StoredInStocklist.symbol).distinct().where(and_(StoredInStocklist.owner ==username,StoredInStocklist.sid == data.id))
+        uniqStock = (
+            select(StoredInPortfolio.symbol)
+            .distinct()
+            .where(
+                and_(
+                    StoredInPortfolio.owner == username,
+                    StoredInPortfolio.pid == data.id,
+                )
+            )
+        )
+    else:
+        uniqStock = (
+            select(StoredInStocklist.symbol)
+            .distinct()
+            .where(
+                and_(
+                    StoredInStocklist.owner == username,
+                    StoredInStocklist.sid == data.id,
+                )
+            )
+        )
     ls = db.scalars(uniqStock).all()
 
     history = union(
-                select(StockHistory.symbol, StockHistory.time, StockHistory.close),
-                select(
-                    StockReadOnlyHistory.symbol,
-                    StockReadOnlyHistory.time,
-                    StockReadOnlyHistory.close,
-                ),
-            ).subquery()
-        
+        select(StockHistory.symbol, StockHistory.time, StockHistory.close),
+        select(
+            StockReadOnlyHistory.symbol,
+            StockReadOnlyHistory.time,
+            StockReadOnlyHistory.close,
+        ),
+    ).subquery()
+
     previous_close = func.lag(history.c.close).over(
-                partition_by=history.c.symbol, order_by=history.c.time
-            )
-    
+        partition_by=history.c.symbol, order_by=history.c.time
+    )
+
     returns = select(
-                history.c.symbol,
-                history.c.time,
-                ((history.c.close / previous_close) - 1).label("stock_return"),
-            ).subquery()
-        
+        history.c.symbol,
+        history.c.time,
+        ((history.c.close / previous_close) - 1).label("stock_return"),
+    ).subquery()
+
     for item in ls:
-        cacheTry = db.get(CachedInWhat,(data.id, data.isPort,username, data.symbol, item ))
-        if cacheTry is not None and cacheTry.dirty == False and cacheTry.starttimecache == data.startDate and cacheTry.endtimecache == data.endDate:
-            toAdd = CovarianceResponse(cov=cacheTry.covariance,symbol1=cacheTry.symbol1,symbol2=cacheTry.symbol2)
+        cacheTry = db.get(
+            CachedInWhat, (data.id, data.isPort, username, data.symbol, item)
+        )
+        if (
+            cacheTry is not None
+            and cacheTry.dirty == False
+            and cacheTry.starttimecache == data.startDate
+            and cacheTry.endtimecache == data.endDate
+        ):
+            toAdd = CovarianceResponse(
+                cov=cacheTry.covariance,
+                symbol1=cacheTry.symbol1,
+                symbol2=cacheTry.symbol2,
+            )
             result.append(toAdd)
             print("we got a cache hit")
             continue
-        #sym1
+        # sym1
         stock_returns1 = (
-                    select(returns.c.time, returns.c.stock_return)
-                    .where(
-                        returns.c.symbol == data.symbol,
-                        returns.c.time.between(data.startDate, data.endDate),
-                        returns.c.stock_return.is_not(None),
-                    )
-                    .subquery()
-                )
-            #symb2
+            select(returns.c.time, returns.c.stock_return)
+            .where(
+                returns.c.symbol == data.symbol,
+                returns.c.time.between(data.startDate, data.endDate),
+                returns.c.stock_return.is_not(None),
+            )
+            .subquery()
+        )
+        # symb2
         stock_returns2 = (
-                    select(returns.c.time, returns.c.stock_return)
-                    .where(
-                        returns.c.symbol == item,
-                        returns.c.time.between(data.startDate, data.endDate),
-                        returns.c.stock_return.is_not(None),
-                    )
-                    .subquery()
-                )
-        
+            select(returns.c.time, returns.c.stock_return)
+            .where(
+                returns.c.symbol == item,
+                returns.c.time.between(data.startDate, data.endDate),
+                returns.c.stock_return.is_not(None),
+            )
+            .subquery()
+        )
+
         paired = (
-            select(stock_returns1.c.stock_return.label("ret1"), stock_returns2.c.stock_return.label("ret2"))
+            select(
+                stock_returns1.c.stock_return.label("ret1"),
+                stock_returns2.c.stock_return.label("ret2"),
+            )
             .join(stock_returns1, stock_returns2.c.time == stock_returns1.c.time)
             .subquery()
         )
-    
+
         stats = select(
             func.covar_samp(paired.c.ret1, paired.c.ret2),
         )
-    
-        covariance = db.execute(stats).scalar_one() 
+
+        covariance = db.execute(stats).scalar_one()
         save = covariance
         if covariance is None:
-          #  print (f"covariance is   {covariance}")
+            #  print (f"covariance is   {covariance}")
             covariance = 0
-          #  print("invalid date so we set to 0")
-            
+        #  print("invalid date so we set to 0")
+
         if cacheTry is not None:
             cacheTry.dirty = False
             cacheTry.starttimecache = data.startDate
             cacheTry.endtimecache = data.endDate
             cacheTry.covariance = covariance
         else:
-            
-            toCache  = CachedInWhat(id=data.id,isfolio=data.isPort,owner=username,symbol1=data.symbol,symbol2=item,starttimecache=data.startDate,endtimecache=data.endDate,dirty=False,covariance=covariance)
+
+            toCache = CachedInWhat(
+                id=data.id,
+                isfolio=data.isPort,
+                owner=username,
+                symbol1=data.symbol,
+                symbol2=item,
+                starttimecache=data.startDate,
+                endtimecache=data.endDate,
+                dirty=False,
+                covariance=covariance,
+            )
             db.add(toCache)
             db.commit()
-        appa = CovarianceResponse(symbol1=data.symbol,symbol2=item, cov=covariance)
+        appa = CovarianceResponse(symbol1=data.symbol, symbol2=item, cov=covariance)
         result.append(appa)
     return result
+
 
 @api.post("/predict")
 def predictFutureStock(data: StockPredictRequest, db: Session = Depends(makeSession)):
     history = union(
-        select(StockHistory.close, StockHistory.time).where(StockHistory.symbol == data.symbol),
-        select(StockReadOnlyHistory.close, StockReadOnlyHistory.time).where(StockReadOnlyHistory.symbol == data.symbol)
+        select(StockHistory.close, StockHistory.time).where(
+            StockHistory.symbol == data.symbol
+        ),
+        select(StockReadOnlyHistory.close, StockReadOnlyHistory.time).where(
+            StockReadOnlyHistory.symbol == data.symbol
+        ),
     ).subquery()
 
     temp = select(history.c.close).order_by(history.c.time.asc())
@@ -953,16 +1582,18 @@ def predictFutureStock(data: StockPredictRequest, db: Session = Depends(makeSess
     model = LinearRegression()
     model.fit(xAxis, yAxis)
 
-    xAxisFuture = np.array(range(len(historicClosingPrices) + 1, len(historicClosingPrices) + 1 + data.range)).reshape(-1, 1)
+    xAxisFuture = np.array(
+        range(
+            len(historicClosingPrices) + 1, len(historicClosingPrices) + 1 + data.range
+        )
+    ).reshape(-1, 1)
     predictions = model.predict(xAxisFuture)
 
-    plt.plot(xAxis.flatten(), yAxis,
-         color="blue",
-         label="Historical Prices")
+    plt.plot(xAxis.flatten(), yAxis, color="blue", label="Historical Prices")
 
-    plt.plot(xAxisFuture.flatten(), predictions,
-         color="green",
-         label="Predicted Prices")
+    plt.plot(
+        xAxisFuture.flatten(), predictions, color="green", label="Predicted Prices"
+    )
 
     plt.xlabel("Day")
     plt.ylabel("Closing Price")
@@ -974,7 +1605,4 @@ def predictFutureStock(data: StockPredictRequest, db: Session = Depends(makeSess
     img.seek(0)
     plt.close()
 
-    return Response(
-        content=img.getvalue(),
-        media_type="image/png"
-    )
+    return Response(content=img.getvalue(), media_type="image/png")

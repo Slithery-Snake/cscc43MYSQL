@@ -1,6 +1,6 @@
 import sqlalchemy
 from datetime import date,datetime
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, MultipleResultsFound
 from sqlalchemy import (
     create_engine,
     Integer,
@@ -12,7 +12,7 @@ from sqlalchemy import (
     ForeignKeyConstraint,
     and_,
     or_,Text,Float,Date,
-    func,union_all,union,delete,DateTime,desc
+    func,union_all,union,delete,DateTime,desc,text
 )
 from sqlalchemy.orm import (
     DeclarativeBase,
