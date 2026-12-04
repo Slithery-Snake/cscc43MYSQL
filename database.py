@@ -304,6 +304,8 @@ PORT = "5432"
 DATABASE = "postgres"
 # replace user and password with ur own credentials which you will create when downloading mysql
 DATABASE_URL = f"postgresql://{USER}:{PASSWORD}@{HOST}:{PORT}/{DATABASE}"
+#source venv/bin/activate
+# uvicorn main:api --reload --host 127.0.0.1 --port 8000
 
 
 engine = create_engine(DATABASE_URL, echo=False, pool_recycle=3600)

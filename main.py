@@ -6,11 +6,13 @@ from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, AliasChoices, Field
 import matplotlib
 import matplotlib.pyplot as plt
-
+import uuid
 from sklearn.linear_model import LinearRegression
 from io import BytesIO
 import numpy as np
+from fastapi import BackgroundTasks
 
+jobs = {}
 api = FastAPI()
 matplotlib.use("Agg")
 
@@ -1548,6 +1550,18 @@ def changeCashFolio(
 def addNewStockHistory(data: StockHistoryScheme, db: Session = Depends(makeSession)):
     #over = db.get(StockHistory, (data.symbol, data.time))
     #toAdd = StockHistory(data.symbol, data.time, data.open, data.high, data.low, data.close, data.volume)
+    symcheck = db.execute(
+                text("""
+                    SELECT *
+                    FROM stock
+                    WHERE symbol = :symbol
+                """),
+                {"symbol": data.symbol}
+            ).mappings().all()
+    if symcheck is None:
+        print("not a stock in the s&p :( :( :(")
+        return False
+    
     over = db.execute(
             text("""
                 SELECT *
@@ -1925,9 +1939,51 @@ def getVariationAndBeta(data: StockStatRequest, db: Session = Depends(makeSessio
     return VarianceBetaResponse(variance=stock_variance, beta=beta)
 
 
-# TESTED
-@api.post("/matrix/{username}", response_model=list[CovarianceResponse])
-def getCovMatrix(username: str, data: CovRquest, db: Session = Depends(makeSession)):
+def covariance_worker(id, data, username):
+    jobs[id]["status"] = "running"
+
+    try:
+        result = getCovMatrix(username,data,id)
+        jobs[id]["result"] = result
+        jobs[id]["status"] = "completed"
+
+    except Exception as e:
+        jobs[id]["status"] = "failed"
+        jobs[id]["error"] = str(e)
+
+@api.get("/chocolate/{job_id}")
+def job_status(job_id: str):
+
+    if job_id not in jobs:
+        return {"status": "not_found"}
+
+    return jobs[job_id]
+
+@api.post("/matrix/{username}")
+def calculate_covariance(
+    background_tasks: BackgroundTasks, username:str, data:CovRquest ):
+
+    job_id = str(uuid.uuid4())
+
+    jobs[job_id] = {
+        "status": "pending",
+        "result": None,
+        "error": None
+    }
+
+    background_tasks.add_task(
+        covariance_worker,
+       job_id,
+       data,
+       username
+    )
+
+    return {"job_id": job_id}
+#@api.post("/matrix/{username}")
+def getCovMatrix(username: str, data: CovRquest, id:str):
+
+    db = ormSession()
+    #sql stuff below
     result: list[CovarianceResponse] = []
     print("matrix attempt")
     if data.isPort:
@@ -1967,110 +2023,10 @@ def getCovMatrix(username: str, data: CovRquest, db: Session = Depends(makeSessi
                     WHERE owner = :owner AND sid = :id
                 """),
                 {"owner": username, "id": data.id}
-            ).mappings().all()
+            ).scalars().all()
 
     #ls = db.scalars(uniqStock).all()
-    """
-    history = union(
-        select(StockHistory.symbol, StockHistory.time, StockHistory.close),
-        select(
-            StockReadOnlyHistory.symbol,
-            StockReadOnlyHistory.time,
-            StockReadOnlyHistory.close,
-        ),
-    ).subquery()
-
-    previous_close = func.lag(history.c.close).over(
-        partition_by=history.c.symbol, order_by=history.c.time
-    )
-
-    returns = select(
-        history.c.symbol,
-        history.c.time,
-        ((history.c.close / previous_close) - 1).label("stock_return"),
-    ).subquery()
-
-    for item in ls:
-        cacheTry = db.get(
-            CachedInWhat, (data.id, data.isPort, username, data.symbol, item)
-        )
-        if (
-            cacheTry is not None
-            and cacheTry.dirty == False
-            and cacheTry.starttimecache == data.startDate
-            and cacheTry.endtimecache == data.endDate
-        ):
-            toAdd = CovarianceResponse(
-                cov=cacheTry.covariance,
-                symbol1=cacheTry.symbol1,
-                symbol2=cacheTry.symbol2,
-            )
-            result.append(toAdd)
-            print("we got a cache hit")
-            continue
-        # sym1
-        stock_returns1 = (
-            select(returns.c.time, returns.c.stock_return)
-            .where(
-                returns.c.symbol == data.symbol,
-                returns.c.time.between(data.startDate, data.endDate),
-                returns.c.stock_return.is_not(None),
-            )
-            .subquery()
-        )
-        # symb2
-        stock_returns2 = (
-            select(returns.c.time, returns.c.stock_return)
-            .where(
-                returns.c.symbol == item,
-                returns.c.time.between(data.startDate, data.endDate),
-                returns.c.stock_return.is_not(None),
-            )
-            .subquery()
-        )
-
-        paired = (
-            select(
-                stock_returns1.c.stock_return.label("ret1"),
-                stock_returns2.c.stock_return.label("ret2"),
-            )
-            .join(stock_returns1, stock_returns2.c.time == stock_returns1.c.time)
-            .subquery()
-        )
-
-        stats = select(
-            func.covar_samp(paired.c.ret1, paired.c.ret2),
-        )
-
-        covariance = db.execute(stats).scalar_one()
-        save = covariance
-        if covariance is None:
-            #  print (f"covariance is   {covariance}")
-            covariance = 0
-        #  print("invalid date so we set to 0")
-
-        if cacheTry is not None:
-            cacheTry.dirty = False
-            cacheTry.starttimecache = data.startDate
-            cacheTry.endtimecache = data.endDate
-            cacheTry.covariance = covariance
-        else:
-
-            toCache = CachedInWhat(
-                id=data.id,
-                isfolio=data.isPort,
-                owner=username,
-                symbol1=data.symbol,
-                symbol2=item,
-                starttimecache=data.startDate,
-                endtimecache=data.endDate,
-                dirty=False,
-                covariance=covariance,
-            )
-            db.add(toCache)
-            db.commit()
-        appa = CovarianceResponse(symbol1=data.symbol, symbol2=item, cov=covariance)
-        result.append(appa)"""
+   
     for symbol2 in ls:
         cache = db.execute(
             text("""
@@ -2097,6 +2053,7 @@ def getCovMatrix(username: str, data: CovRquest, db: Session = Depends(makeSessi
             and cache["dirty"] is False
             and cache["starttimecache"] == data.startDate
             and cache["endtimecache"] == data.endDate
+            
         ):
             result.append(
                 CovarianceResponse(
@@ -2105,6 +2062,7 @@ def getCovMatrix(username: str, data: CovRquest, db: Session = Depends(makeSessi
                     symbol2=cache["symbol2"]
                 )
             )
+            print("we got a cache hit")
             continue
 
         stats = db.execute(
@@ -2219,6 +2177,8 @@ def getCovMatrix(username: str, data: CovRquest, db: Session = Depends(makeSessi
                 cov=covariance
             )
         )
+    db.close()
+    print("returning result now from matrix \n")
     return result
 
 
@@ -2273,5 +2233,5 @@ def predictFutureStock(data: StockPredictRequest, db: Session = Depends(makeSess
     plt.savefig(img, format="png", bbox_inches="tight")
     img.seek(0)
     plt.close()
-
+    
     return Response(content=img.getvalue(), media_type="image/png")
