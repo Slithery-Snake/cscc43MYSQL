@@ -6,13 +6,11 @@ from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, AliasChoices, Field
 import matplotlib
 import matplotlib.pyplot as plt
-import uuid
+
 from sklearn.linear_model import LinearRegression
 from io import BytesIO
 import numpy as np
-from fastapi import BackgroundTasks
 
-jobs = {}
 api = FastAPI()
 matplotlib.use("Agg")
 
@@ -319,6 +317,7 @@ def addFriend(
             .one_or_none()
         )
     except MultipleResultsFound:
+        print("hello")
         return False
     print("len is %")
 
@@ -335,7 +334,7 @@ def addFriend(
         VALUES (:sender, :recipient, :status)
         RETURNING *
     """),
-                    {"sender": username, "recipient": "friend.username", "status": 0},
+                    {"sender": username, "recipient": friend.username, "status": 0},
                 )
 
                 db.commit()
@@ -361,6 +360,7 @@ def addFriend(
         db.rollback()
         print("non existing user")
         # post requests can also return data just like get requets. here i just return based on success of sending a friend requet
+    print("damn")
     return False
     # already sent a request or invalid user or already friends!
 
@@ -1062,7 +1062,10 @@ def leaveReview(username: str, data: ReviewAttempt, db: Session = Depends(makeSe
         .one_or_none()
     )
 
-    if superch is not None and ((ch1 is not None and superch["is_public"] == False)or superch["is_public"] == True):
+    if superch is not None and (
+        (ch1 is not None and superch["is_public"] == False)
+        or superch["is_public"] == True
+    ):
         # ch2 = db.get(Reviews, (data.owner, data.sid, data.author))
         ch2 = (
             db.execute(
@@ -1075,9 +1078,10 @@ def leaveReview(username: str, data: ReviewAttempt, db: Session = Depends(makeSe
         """),
                 {"owner": data.owner, "sid": data.sid, "author": data.author},
             )
-            .mappings().one_or_none()
+            .mappings()
+            .one_or_none()
         )
-        print('making ch2')
+        print("making ch2")
         print(ch2)
         if ch2 is None:
             # toAdd = Reviews(data.sid, data.owner, data.author, data.text)
@@ -1109,7 +1113,7 @@ def leaveReview(username: str, data: ReviewAttempt, db: Session = Depends(makeSe
                     "sid": data.sid,
                     "owner": data.owner,
                     "author": data.author,
-                    "text": data.text
+                    "text": data.text,
                 },
             )
             db.commit()
@@ -1122,45 +1126,55 @@ def deleteReview(
     username: str, data: ReviewAttempt, db: Session = Depends(makeSession)
 ):
 
-    
-   # superch = db.get(StockLists, (data.sid, data.owner))
-    #ch1 = db.get(SharedWith, (data.sid, data.owner, data.author))
-    superch = db.execute(
-        text("""
+    # superch = db.get(StockLists, (data.sid, data.owner))
+    # ch1 = db.get(SharedWith, (data.sid, data.owner, data.author))
+    superch = (
+        db.execute(
+            text("""
             SELECT *
             FROM stocklists
             WHERE sid = :sid AND owner = :owner
         """),
-        {"sid": data.sid, "owner": data.owner}
-    ).mappings().one_or_none()
+            {"sid": data.sid, "owner": data.owner},
+        )
+        .mappings()
+        .one_or_none()
+    )
 
-    ch1 = db.execute(
-        text("""
+    ch1 = (
+        db.execute(
+            text("""
             SELECT *
             FROM sharedwith
             WHERE sid = :sid
               AND owner = :owner
               AND friend = :friend
         """),
-        {"sid": data.sid, "owner": data.owner, "friend": data.author}
-    ).mappings().one_or_none
+            {"sid": data.sid, "owner": data.owner, "friend": data.author},
+        )
+        .mappings()
+        .one_or_none
+    )
     if superch is not None and (
-        (ch1 is not None and superch["is_public"] == False) or superch["is_public"] == True):
-        #ch2 = db.get(Reviews, (data.owner, data.sid, data.author))
-        #if ch2 is not None:
-            #db.delete(ch2)
-           # db.commit()
-            #return True
+        (ch1 is not None and superch["is_public"] == False)
+        or superch["is_public"] == True
+    ):
+        # ch2 = db.get(Reviews, (data.owner, data.sid, data.author))
+        # if ch2 is not None:
+        # db.delete(ch2)
+        # db.commit()
+        # return True
         result = db.execute(
-        text("""
+            text("""
             DELETE FROM reviews
             WHERE owner = :owner
               AND sid = :sid
               AND author = :author
         """),
-        {"owner": data.owner, "sid": data.sid, "author": data.author})  
-        
-        db.commit() 
+            {"owner": data.owner, "sid": data.sid, "author": data.author},
+        )
+
+        db.commit()
         return True
     return False
 
@@ -1170,7 +1184,7 @@ class ReviewResponse(BaseModel):
     text: str
 
 
-# TESTED
+# TESTED #UNUSED
 @api.get("/getReviewOn/{username}/{id}", response_model=list[ReviewAttempt])
 def deleteReview(username: str, id: str, db: Session = Depends(makeSession)):
 
@@ -1183,17 +1197,22 @@ def deleteReview(username: str, id: str, db: Session = Depends(makeSession)):
 # TESTED
 @api.get("/getMyReviews/{username}", response_model=list[ReviewAttempt])
 def myReviews(username: str, db: Session = Depends(makeSession)):
-   # s = select(Reviews).where(Reviews.author == username)
-    #ls = db.scalars(s).all()
-    result = db.execute(
-        text("""
+    # s = select(Reviews).where(Reviews.author == username)
+    # ls = db.scalars(s).all()
+    result = (
+        db.execute(
+            text("""
             SELECT sid, owner, author, text
             FROM reviews
             WHERE owner = :username
               AND sid = :sid
         """),
-        {"username": username, "sid": int(id)}).mappings().all()
-    
+            {"username": username, "sid": int(id)},
+        )
+        .mappings()
+        .all()
+    )
+
     newls = [ReviewResponse(author=["author"], text=item["text"]) for item in result]
     return newls
 
@@ -1201,14 +1220,15 @@ def myReviews(username: str, db: Session = Depends(makeSession)):
 # TESTED
 @api.post("/createPortfolio/{username}")
 def createPortfolio(username: str, db: Session = Depends(makeSession)):
-    #sl = Portfolios(owner=username, cash=0)
-    #db.add(sl)
+    # sl = Portfolios(owner=username, cash=0)
+    # db.add(sl)
     db.execute(
         text("""
             INSERT INTO portfolios (owner, cash)
             VALUES (:owner, 0)
         """),
-        {"owner": username})
+        {"owner": username},
+    )
     db.commit()
     return True
 
@@ -1217,15 +1237,19 @@ def createPortfolio(username: str, db: Session = Depends(makeSession)):
 # STILL NEED MORE CLEANUP, UNFINISHED (resolved)
 @api.post("/deletePortfolio/{username}")
 def deletePortfolio(username: str, data: StockPort, db: Session = Depends(makeSession)):
-    #req = db.get(Portfolios, (data.id, username))
-    req = db.execute(
-        text("""
+    # req = db.get(Portfolios, (data.id, username))
+    req = (
+        db.execute(
+            text("""
             SELECT *
             FROM portfolios
             WHERE pid = :pid AND owner = :owner
         """),
-        {"pid": data.id, "owner": username}
-    ).mappings().one_or_none()
+            {"pid": data.id, "owner": username},
+        )
+        .mappings()
+        .one_or_none()
+    )
     if req is not None:
         """
         delStoredIn = delete(StoredInPortfolio).where(and_(StoredInPortfolio.pid == data.id, StoredInPortfolio.owner == username))
@@ -1236,13 +1260,14 @@ def deletePortfolio(username: str, data: StockPort, db: Session = Depends(makeSe
         db.execute(delTransact)
         db.commit()
         db.delete(req)
-        db.commit() """
+        db.commit()"""
         db.execute(
-        text("""
+            text("""
             DELETE FROM storedinportofolio
             WHERE pid = :pid AND owner = :owner
         """),
-        {"pid": data.id, "owner": username})
+            {"pid": data.id, "owner": username},
+        )
 
         db.execute(
             text("""
@@ -1251,19 +1276,23 @@ def deletePortfolio(username: str, data: StockPort, db: Session = Depends(makeSe
                 AND id = :pid
                 AND owner = :owner
             """),
-            {"pid": data.id, "owner": username,"isfolio":True})
+            {"pid": data.id, "owner": username, "isfolio": True},
+        )
         db.execute(
             text("""
                 DELETE FROM porttransaction
                 WHERE pid = :pid AND owner = :owner
             """),
-            {"pid": data.id, "owner": username})
+            {"pid": data.id, "owner": username},
+        )
 
         db.execute(
             text("""
                 DELETE FROM portfolios
                 WHERE pid = :pid AND owner = :owner
-            """), {"pid": data.id, "owner": username})
+            """),
+            {"pid": data.id, "owner": username},
+        )
 
         db.commit()
         return True
@@ -1274,17 +1303,25 @@ def deletePortfolio(username: str, data: StockPort, db: Session = Depends(makeSe
 @api.get("/getMyFolio/{username}", response_model=list[StockPort])
 def getMyFolio(username: str, db: Session = Depends(makeSession)):
 
-    #s = select(Portfolios).where(and_(Portfolios.owner == username))
-    #ls = db.scalars(s).all()
-    ls = db.execute(
-        text("""
+    # s = select(Portfolios).where(and_(Portfolios.owner == username))
+    # ls = db.scalars(s).all()
+    ls = (
+        db.execute(
+            text("""
             SELECT pid, owner, cash
             FROM portfolios
             WHERE owner = :username
         """),
-        {"username": username}).mappings().all()
+            {"username": username},
+        )
+        .mappings()
+        .all()
+    )
 
-    newls = [PortResp(id=item["pid"], username=item["owner"], cash=item["cash"]) for item in ls]
+    newls = [
+        PortResp(id=item["pid"], username=item["owner"], cash=item["cash"])
+        for item in ls
+    ]
     return newls
 
 
@@ -1292,15 +1329,19 @@ def getMyFolio(username: str, db: Session = Depends(makeSession)):
 def getMyFolioCash(username: str, a: str, db: Session = Depends(makeSession)):
     print("requested cash")
     id = int(a)
-    #s = db.get(Portfolios, (id, username))
-    s = db.execute(
-        text("""
+    # s = db.get(Portfolios, (id, username))
+    s = (
+        db.execute(
+            text("""
             SELECT *
             FROM portfolios
             WHERE pid = :pid AND owner = :owner
         """),
-        {"pid": id, "owner": username}
-    ).mappings().one_or_none()
+            {"pid": id, "owner": username},
+        )
+        .mappings()
+        .one_or_none()
+    )
     hello = float(s["cash"])
     return hello
 
@@ -1314,14 +1355,25 @@ def recordTransaction(username: str, data: PortAddRem, db: Session):
     else:
         chck.shares += data.shares
         chck.cost += data.shares * data.costPStock
-        db.commit() """
-    s = db.execute(
+        db.commit()"""
+    s = (
+        db.execute(
             text("""
                 SELECT *
                 FROM porttransaction
                 WHERE pid = :pid AND owner = :owner AND symbol =:symbol AND time =:time AND ispurchase =:ispurchase
             """),
-            {"pid": data.id, "owner": username, "symbol":data.symbol, "time":data.time, "ispurchase":data.ispurchase}).mappings().one_or_none()
+            {
+                "pid": data.id,
+                "owner": username,
+                "symbol": data.symbol,
+                "time": data.time,
+                "ispurchase": data.ispurchase,
+            },
+        )
+        .mappings()
+        .one_or_none()
+    )
     if s is None:
         db.execute(
             text("""
@@ -1337,8 +1389,8 @@ def recordTransaction(username: str, data: PortAddRem, db: Session):
                 "time": data.time,
                 "shares": data.shares,
                 "cost": data.shares * data.costPStock,
-                "ispurchase": data.ispurchase
-            }
+                "ispurchase": data.ispurchase,
+            },
         )
     else:
         db.execute(
@@ -1348,7 +1400,16 @@ def recordTransaction(username: str, data: PortAddRem, db: Session):
                 SET shares = shares+ :shares, cost=cost + :cost
                 WHERE pid = :pid AND owner = :owner AND symbol =:symbol AND time =:time AND ispurchase =:ispurchase
             """),
-            {"pid": data.id, "owner": username, "symbol":data.symbol, "time":data.time, "ispurchase":data.ispurchase, "shares":data.shares, "cost":data.shares *data.costPStock})
+            {
+                "pid": data.id,
+                "owner": username,
+                "symbol": data.symbol,
+                "time": data.time,
+                "ispurchase": data.ispurchase,
+                "shares": data.shares,
+                "cost": data.shares * data.costPStock,
+            },
+        )
     db.commit()
     return True
 
@@ -1358,15 +1419,19 @@ def recordTransaction(username: str, data: PortAddRem, db: Session):
 def changeShareFolio(
     username: str, data: PortAddRem, db: Session = Depends(makeSession)
 ):
-    #req = db.get(Portfolios, (data.id, username))
-    req = db.execute(
-        text("""
+    # req = db.get(Portfolios, (data.id, username))
+    req = (
+        db.execute(
+            text("""
             SELECT *
             FROM portfolios
             WHERE pid = :pid AND owner = :owner
         """),
-        {"pid": data.id, "owner": username}
-    ).mappings().one_or_none()
+            {"pid": data.id, "owner": username},
+        )
+        .mappings()
+        .one_or_none()
+    )
     add = 0
     if data.ispurchase == True:
         add = 1
@@ -1374,84 +1439,91 @@ def changeShareFolio(
         data.shares *= -1
     if req is not None:
 
+        # isAlrIn = db.get(StoredInPortfolio, (username, data.id, data.symbol))
 
-        #isAlrIn = db.get(StoredInPortfolio, (username, data.id, data.symbol))
-
-        isAlrIn = db.execute(
-        text("""
+        isAlrIn = (
+            db.execute(
+                text("""
             SELECT *
             FROM storedinportofolio
             WHERE owner = :owner
               AND pid = :pid
               AND symbol = :symbol
         """),
-        {"owner": username, "pid": data.id, "symbol": data.symbol}).mappings().one_or_none()
+                {"owner": username, "pid": data.id, "symbol": data.symbol},
+            )
+            .mappings()
+            .one_or_none()
+        )
         if isAlrIn is None:
             if add == 1:
-                #toAdd = StoredInPortfolio(data.username, data.id, data.symbol, data.shares)
+                # toAdd = StoredInPortfolio(data.username, data.id, data.symbol, data.shares)
                 db.execute(
-            text("""
+                    text("""
                 INSERT INTO storedinportofolio (owner, pid, symbol, shares)
                 VALUES (:owner, :pid, :symbol, :shares)
             """),
-            {
-                "owner": data.username,
-                "pid": data.id,
-                "symbol": data.symbol,
-                "shares": data.shares
-            }
-        )
+                    {
+                        "owner": data.username,
+                        "pid": data.id,
+                        "symbol": data.symbol,
+                        "shares": data.shares,
+                    },
+                )
                 db.commit()
                 recordTransaction(username, data, db)
             else:
                 return False
         else:
             if add == 1:
-                #isAlrIn.shares += data.shares
+                # isAlrIn.shares += data.shares
                 db.execute(
-            text("""
+                    text("""
                 UPDATE storedinportofolio
                 SET shares = shares + :shares
                 WHERE owner = :owner
                   AND pid = :pid
                   AND symbol = :symbol
             """),
-            {
-                "shares": data.shares,
-                "owner": username,
-                "pid": data.id,
-                "symbol": data.symbol
-            })
+                    {
+                        "shares": data.shares,
+                        "owner": username,
+                        "pid": data.id,
+                        "symbol": data.symbol,
+                    },
+                )
                 db.commit()
             else:
                 temp = isAlrIn["shares"] - data.shares
                 if temp > 0:
-                    #isAlrIn.shares = temp
+                    # isAlrIn.shares = temp
                     db.execute(
-                text("""
+                        text("""
                     UPDATE storedinportofolio
                     SET shares = :remaining
                     WHERE owner = :owner
                       AND pid = :pid
                       AND symbol = :symbol
                 """),
-                {
-                    "remaining": temp,
-                    "owner": username,
-                    "pid": data.id,
-                    "symbol": data.symbol
-                })
+                        {
+                            "remaining": temp,
+                            "owner": username,
+                            "pid": data.id,
+                            "symbol": data.symbol,
+                        },
+                    )
                     db.commit()
                 else:
-                    #db.delete(isAlrIn)
+                    # db.delete(isAlrIn)
                     db.execute(
-                text("""
+                        text("""
                     DELETE FROM storedinportofolio
                     WHERE owner = :owner
                       AND pid = :pid
                       AND symbol = :symbol
                 """),
-                {"owner": username, "pid": data.id, "symbol": data.symbol})
+                        {"owner": username, "pid": data.id, "symbol": data.symbol},
+                    )
                     db.commit()
             recordTransaction(username, data, db)
         return True
@@ -1465,30 +1537,38 @@ def changeShareFolio(
 def getTransactionHistory(username: str, a: str, db: Session = Depends(makeSession)):
     print("helo")
     id = int(a)
-    #chck = db.get(Portfolios, (id, username))
-    chck = db.execute(
-        text("""
+    # chck = db.get(Portfolios, (id, username))
+    chck = (
+        db.execute(
+            text("""
             SELECT *
             FROM portfolios
             WHERE pid = :pid AND owner = :owner
         """),
-        {"pid": id, "owner": username}
-    ).mappings().one_or_none
+            {"pid": id, "owner": username},
+        )
+        .mappings()
+        .one_or_none
+    )
     if chck is not None:
         """s = (
             select(PortTransaction).where(
                 and_(PortTransaction.owner == username), PortTransaction.pid == id
             )).order_by(PortTransaction.time.desc())
         ls = db.scalars(s).all()"""
-        ls = db.execute(
-        text("""
+        ls = (
+            db.execute(
+                text("""
             SELECT symbol, time, shares, cost, ispurchase
             FROM porttransaction
             WHERE owner = :owner AND pid = :pid
             ORDER BY time DESC
         """),
-        {"owner": username, "pid": id}
-    ).mappings().all()
+                {"owner": username, "pid": id},
+            )
+            .mappings()
+            .all()
+        )
         newls = [
             TransactionResponse(
                 symbol=item.symbol,
@@ -1509,36 +1589,40 @@ def getTransactionHistory(username: str, a: str, db: Session = Depends(makeSessi
 def changeCashFolio(
     username: str, data: PortfolioMoneyAdd, db: Session = Depends(makeSession)
 ):
-    #chck = db.get(Portfolios, (data.pid, username))
-    chck = db.execute(
-        text("""
+    # chck = db.get(Portfolios, (data.pid, username))
+    chck = (
+        db.execute(
+            text("""
             SELECT *
             FROM portfolios
             WHERE pid = :pid AND owner = :owner
         """),
-        {"pid": data.pid, "owner": username}
-    ).mappings().one_or_none
+            {"pid": data.pid, "owner": username},
+        )
+        .mappings()
+        .one_or_none
+    )
     if chck is not None:
         if data.isAdd:
-            #chck.cash += data.cash
-             db.execute(
-            text("""
+            # chck.cash += data.cash
+            db.execute(
+                text("""
                 UPDATE portfolios
                 SET cash = cash + :amount
                 WHERE pid = :pid AND owner = :owner
             """),
-            {"amount": data.cash, "pid": data.pid, "owner": username}
-        )
+                {"amount": data.cash, "pid": data.pid, "owner": username},
+            )
         else:
-            #chck.cash -= data.cash
-             db.execute(
-            text("""
+            # chck.cash -= data.cash
+            db.execute(
+                text("""
                 UPDATE portfolios
                 SET cash = cash - :amount
                 WHERE pid = :pid AND owner = :owner
             """),
-            {"amount": data.cash, "pid": data.pid, "owner": username}
-        )
+                {"amount": data.cash, "pid": data.pid, "owner": username},
+            )
         db.commit()
         return True
     else:
@@ -1548,41 +1632,50 @@ def changeCashFolio(
 # TESTED
 @api.post("/addNewStockHistory")
 def addNewStockHistory(data: StockHistoryScheme, db: Session = Depends(makeSession)):
-    #over = db.get(StockHistory, (data.symbol, data.time))
-    #toAdd = StockHistory(data.symbol, data.time, data.open, data.high, data.low, data.close, data.volume)
-    symcheck = db.execute(
-                text("""
+    # over = db.get(StockHistory, (data.symbol, data.time))
+    # toAdd = StockHistory(data.symbol, data.time, data.open, data.high, data.low, data.close, data.volume)
+    symcheck = (
+        db.execute(
+            text("""
                     SELECT *
                     FROM stock
                     WHERE symbol = :symbol
                 """),
-                {"symbol": data.symbol}
-            ).mappings().all()
+            {"symbol": data.symbol},
+        )
+        .mappings()
+        .all()
+    )
     if symcheck is None:
         print("not a stock in the s&p :( :( :(")
         return False
-    
-    over = db.execute(
+
+    over = (
+        db.execute(
             text("""
                 SELECT *
                 FROM stockhistory
                 WHERE symbol = :symbol AND time = :time
             """),
-            {"symbol": data.symbol, "time": data.time}
-        ).mappings().one_or_none
+            {"symbol": data.symbol, "time": data.time},
+        )
+        .mappings()
+        .one_or_none
+    )
     print("hello")
     if over is not None:
-        #db.delete(over)
+        # db.delete(over)
         db.execute(
-        text("""
+            text("""
             DELETE FROM stockhistory
             WHERE symbol = :symbol AND time = :time
                         """),
-                {"symbol": data.symbol, "time": data.time}
-    )
+            {"symbol": data.symbol, "time": data.time},
+        )
         db.commit()
-    #db.add(toAdd)
-    db.execute(text("""
+    # db.add(toAdd)
+    db.execute(
+        text("""
             INSERT INTO stockhistory
                 (symbol, time, open, high, low, close, volume)
             VALUES
@@ -1595,27 +1688,28 @@ def addNewStockHistory(data: StockHistoryScheme, db: Session = Depends(makeSessi
             "high": data.high,
             "low": data.low,
             "close": data.close,
-            "volume": data.volume
-        })
+            "volume": data.volume,
+        },
+    )
     db.commit()
-   
-    #stockDirty = db.get(Stock, (data.symbol))
-    #stockDirty.dirty = True
+
+    # stockDirty = db.get(Stock, (data.symbol))
+    # stockDirty.dirty = True
     db.execute(
         text("""
             UPDATE stock
             SET dirty = TRUE
             WHERE symbol = :symbol
         """),
-        {"symbol": data.symbol}
+        {"symbol": data.symbol},
     )
-    #covDirtyDel = delete(CachedInWhat).where(or_(CachedInWhat.symbol1 == data.symbol, CachedInWhat.symbol2 == data.symbol))
+    # covDirtyDel = delete(CachedInWhat).where(or_(CachedInWhat.symbol1 == data.symbol, CachedInWhat.symbol2 == data.symbol))
     db.execute(
         text("""
             DELETE FROM cachedinwhat
             WHERE symbol1 = :symbol OR symbol2 = :symbol
         """),
-        {"symbol": data.symbol}
+        {"symbol": data.symbol},
     )
     db.commit()
     compileStock(db=db)
@@ -1648,8 +1742,9 @@ def addNewStockHistory(sym: str, db: Session = Depends(makeSession)):
 
     ordered = history.order_by(desc(history.c.time))
     ls = db.execute(ordered).all()"""
-    ls = db.execute(
-        text("""
+    ls = (
+        db.execute(
+            text("""
             SELECT symbol, time, open, high, low, close, volume
             FROM stockhistory
             WHERE symbol = :symbol
@@ -1662,8 +1757,11 @@ def addNewStockHistory(sym: str, db: Session = Depends(makeSession)):
 
             ORDER BY time DESC
         """),
-        {"symbol": sym}
-    ).mappings().all()
+            {"symbol": sym},
+        )
+        .mappings()
+        .all()
+    )
     newls = [
         StockHistoryScheme(
             symbol=item["symbol"],
@@ -1681,10 +1779,9 @@ def addNewStockHistory(sym: str, db: Session = Depends(makeSession)):
 
 @api.get("/individualStock", response_model=list[SingleStock])
 def individualStock(db: Session = Depends(makeSession)):
-    #s = select(Stock)
-    #ls = db.scalars(s).all()
-    ls = db.execute(
-        text("SELECT symbol FROM stock")).mappings().all()
+    # s = select(Stock)
+    # ls = db.scalars(s).all()
+    ls = db.execute(text("SELECT symbol FROM stock")).mappings().all()
     newls = [SingleStock(stock=item["symbol"]) for item in ls]
     return newls
 
@@ -1693,30 +1790,32 @@ def individualStock(db: Session = Depends(makeSession)):
 # Tested
 @api.post("/compileStock")
 def compileStock(db: Session = Depends(makeSession)):
-    #s = select(StockHistory.symbol).distinct()
+    # s = select(StockHistory.symbol).distinct()
 
-    #ls = db.scalars(s).all()
+    # ls = db.scalars(s).all()
     a = datetime.strptime("2005-12-04", "%Y-%m-%d").date()
     print(a)
-    ls = db.execute(
-        text("""
+    ls = db.execute(text("""
             SELECT DISTINCT symbol
             FROM stockhistory
-        """)
-    ).mappings().all()
+        """)).mappings().all()
     for item in ls:
-        #ch = db.get(Stock, item)
-        ch = db.execute(
-            text("""
+        # ch = db.get(Stock, item)
+        ch = (
+            db.execute(
+                text("""
                 SELECT *
                 FROM stock
                 WHERE symbol = :symbol
             """),
-            {"symbol": item["symbol"]}
-        ).mappings().one_or_none()
+                {"symbol": item["symbol"]},
+            )
+            .mappings()
+            .one_or_none()
+        )
         if ch is None:
-            #toAdd = Stock(item, 0, 0, True, a, a)
-            #db.add(toAdd)
+            # toAdd = Stock(item, 0, 0, True, a, a)
+            # db.add(toAdd)
             db.execute(
                 text("""
                     INSERT INTO stock
@@ -1724,11 +1823,7 @@ def compileStock(db: Session = Depends(makeSession)):
                     VALUES
                         (:symbol, 0, 0, TRUE, :start_date, :end_date)
                 """),
-                {
-                    "symbol": item["symbol"],
-                    "start_date": a,
-                    "end_date": a
-                }
+                {"symbol": item["symbol"], "start_date": a, "end_date": a},
             )
             db.commit()
 
@@ -1779,17 +1874,22 @@ def getMarketVariance(data: StockStatRequest, db: Session):
 # must disclose that I had LLM assist in debugging and learning about lag
 @api.post("/variationAndBeta", response_model=VarianceBetaResponse)
 def getVariationAndBeta(data: StockStatRequest, db: Session = Depends(makeSession)):
-    #cacheTry = db.get(Stock, data.symbol)
-    cacheTry = db.execute(
-        text("""
+    # cacheTry = db.get(Stock, data.symbol)
+    cacheTry = (
+        db.execute(
+            text("""
             SELECT *
             FROM stock
             WHERE symbol = :symbol
         """),
-        {"symbol": data.symbol}
-    ).mappings().one_or_none()
-    if ( cacheTry is not None and
-        cacheTry["dirty"] == False
+            {"symbol": data.symbol},
+        )
+        .mappings()
+        .one_or_none()
+    )
+    if (
+        cacheTry is not None
+        and cacheTry["dirty"] == False
         and cacheTry["starttimecache"] == data.startDate
         and cacheTry["endtimecache"] == data.endDate
     ):
@@ -1848,8 +1948,9 @@ def getVariationAndBeta(data: StockStatRequest, db: Session = Depends(makeSessio
         func.var_samp(paired.c.market_return),
         func.covar_samp(paired.c.stock_return, paired.c.market_return),
     ) """
-    stats = db.execute(
-        text("""
+    stats = (
+        db.execute(
+            text("""
             WITH history AS (
                 SELECT symbol, time, close
                 FROM stockhistory
@@ -1899,24 +2000,27 @@ def getVariationAndBeta(data: StockStatRequest, db: Session = Depends(makeSessio
                 COVAR_SAMP(stock_return, market_return) AS covariance
             FROM paired
         """),
-        {
-            "symbol": data.symbol,
-            "start_date": data.startDate,
-            "end_date": data.endDate
-        }
-    ).mappings().one()
+            {
+                "symbol": data.symbol,
+                "start_date": data.startDate,
+                "end_date": data.endDate,
+            },
+        )
+        .mappings()
+        .one()
+    )
 
-    #stock_variance, market_variance, covariance = db.execute(stats).one()
+    # stock_variance, market_variance, covariance = db.execute(stats).one()
     stock_variance = stats["stock_variance"]
     market_variance = stats["market_variance"]
     covariance = stats["covariance"]
-    if market_variance is None or market_variance ==0:
+    if market_variance is None or market_variance == 0:
         beta = 0
     else:
         beta = covariance / market_variance
     if stock_variance is None:
         stock_variance = 0
-    #cacheTry.dirty = False cacheTry.variance = stock_variance cacheTry.beta = beta cacheTry.starttimecache = data.startDate cacheTry.endtimecache = data.endDate
+    # cacheTry.dirty = False cacheTry.variance = stock_variance cacheTry.beta = beta cacheTry.starttimecache = data.startDate cacheTry.endtimecache = data.endDate
     db.execute(
         text("""
             UPDATE stock
@@ -1932,104 +2036,53 @@ def getVariationAndBeta(data: StockStatRequest, db: Session = Depends(makeSessio
             "beta": beta,
             "start_date": data.startDate,
             "end_date": data.endDate,
-            "symbol": data.symbol
-        }
+            "symbol": data.symbol,
+        },
     )
     db.commit()
     return VarianceBetaResponse(variance=stock_variance, beta=beta)
 
 
-def covariance_worker(id, data, username):
-    jobs[id]["status"] = "running"
-
-    try:
-        result = getCovMatrix(username,data,id)
-        jobs[id]["result"] = result
-        jobs[id]["status"] = "completed"
-
-    except Exception as e:
-        jobs[id]["status"] = "failed"
-        jobs[id]["error"] = str(e)
-
-@api.get("/chocolate/{job_id}")
-def job_status(job_id: str):
-
-    if job_id not in jobs:
-        return {"status": "not_found"}
-
-    return jobs[job_id]
-
-@api.post("/matrix/{username}")
-def calculate_covariance(
-    background_tasks: BackgroundTasks, username:str, data:CovRquest ):
-
-    job_id = str(uuid.uuid4())
-
-    jobs[job_id] = {
-        "status": "pending",
-        "result": None,
-        "error": None
-    }
-
-    background_tasks.add_task(
-        covariance_worker,
-       job_id,
-       data,
-       username
-    )
-
-    return {"job_id": job_id}
-#@api.post("/matrix/{username}")
-def getCovMatrix(username: str, data: CovRquest, id:str):
-
-    db = ormSession()
-    #sql stuff below
+# TESTED
+@api.post("/matrix/{username}", response_model=list[CovarianceResponse])
+def getCovMatrix(username: str, data: CovRquest, db: Session = Depends(makeSession)):
     result: list[CovarianceResponse] = []
     print("matrix attempt")
     if data.isPort:
-        """uniqStock = (
-            select(StoredInPortfolio.symbol)
-            .distinct()
-            .where(
-                and_(
-                    StoredInPortfolio.owner == username,
-                    StoredInPortfolio.pid == data.id,
-                )
-            )
-        )"""
-        ls = db.execute(
-            text("""
+       
+        ls = (
+            db.execute(
+                text("""
                 SELECT DISTINCT symbol
                 FROM storedinportofolio
                 WHERE owner = :owner AND pid = :id
             """),
-            {"owner": username, "id": data.id}
-        ).scalars().all()
-    else:
-        """uniqStock = (
-            select(StoredInStocklist.symbol)
-            .distinct()
-            .where(
-                and_(
-                    StoredInStocklist.owner == username,
-                    StoredInStocklist.sid == data.id,
-                )
+                {"owner": username, "id": data.id},
             )
-        )"""
-        ls = db.execute(
+            .scalars()
+            .all()
+        )
+    else:
+       
+        ls = (
+            db.execute(
                 text("""
                     SELECT DISTINCT symbol
                     FROM storedinstocklist
                     WHERE owner = :owner AND sid = :id
                 """),
-                {"owner": username, "id": data.id}
-            ).scalars().all()
+                {"owner": username, "id": data.id},
+            )
+            .scalars()
+            .all()
+        )
 
-    #ls = db.scalars(uniqStock).all()
-   
+    # ls = db.scalars(uniqStock).all()
+
     for symbol2 in ls:
-        cache = db.execute(
-            text("""
+        cache = (
+            db.execute(
+                text("""
                 SELECT covariance, symbol1, symbol2, dirty,
                        starttimecache, endtimecache
                 FROM cachedinwhat
@@ -2039,27 +2092,29 @@ def getCovMatrix(username: str, data: CovRquest, id:str):
                   AND symbol1 = :symbol1
                   AND symbol2 = :symbol2
             """),
-            {
-                "id": data.id,
-                "isfolio": data.isPort,
-                "owner": username,
-                "symbol1": data.symbol,
-                "symbol2": symbol2
-            }
-        ).mappings().one_or_none()
+                {
+                    "id": data.id,
+                    "isfolio": data.isPort,
+                    "owner": username,
+                    "symbol1": data.symbol,
+                    "symbol2": symbol2,
+                },
+            )
+            .mappings()
+            .one_or_none()
+        )
 
         if (
             cache is not None
             and cache["dirty"] is False
             and cache["starttimecache"] == data.startDate
             and cache["endtimecache"] == data.endDate
-            
         ):
             result.append(
                 CovarianceResponse(
                     cov=cache["covariance"],
                     symbol1=cache["symbol1"],
-                    symbol2=cache["symbol2"]
+                    symbol2=cache["symbol2"],
                 )
             )
             print("we got a cache hit")
@@ -2071,7 +2126,7 @@ def getCovMatrix(username: str, data: CovRquest, id:str):
                     SELECT symbol, time, close
                     FROM stockhistory
 
-                    UNION
+                    UNION ALL
 
                     SELECT symbol, time, close
                     FROM stockreadonlyhistory
@@ -2115,8 +2170,8 @@ def getCovMatrix(username: str, data: CovRquest, id:str):
                 "symbol1": data.symbol,
                 "symbol2": symbol2,
                 "start_date": data.startDate,
-                "end_date": data.endDate
-            }
+                "end_date": data.endDate,
+            },
         ).scalar_one_or_none()
 
         covariance = stats if stats is not None else 0
@@ -2143,8 +2198,8 @@ def getCovMatrix(username: str, data: CovRquest, id:str):
                     "isfolio": data.isPort,
                     "owner": username,
                     "symbol1": data.symbol,
-                    "symbol2": symbol2
-                }
+                    "symbol2": symbol2,
+                },
             )
         else:
             db.execute(
@@ -2164,28 +2219,24 @@ def getCovMatrix(username: str, data: CovRquest, id:str):
                     "symbol2": symbol2,
                     "start_date": data.startDate,
                     "end_date": data.endDate,
-                    "covariance": covariance
-                }
+                    "covariance": covariance,
+                },
             )
 
         db.commit()
 
         result.append(
-            CovarianceResponse(
-                symbol1=data.symbol,
-                symbol2=symbol2,
-                cov=covariance
-            )
+            CovarianceResponse(symbol1=data.symbol, symbol2=symbol2, cov=covariance)
         )
-    db.close()
     print("returning result now from matrix \n")
     return result
 
 
 @api.post("/predict")
 def predictFutureStock(data: StockPredictRequest, db: Session = Depends(makeSession)):
-    historicClosingPrices = db.execute(
-        text("""
+    historicClosingPrices = (
+        db.execute(
+            text("""
             SELECT close
             FROM (
                 SELECT close, time
@@ -2200,10 +2251,11 @@ def predictFutureStock(data: StockPredictRequest, db: Session = Depends(makeSess
             ) AS history
             ORDER BY time ASC
         """),
-        {"symbol": data.symbol}
-    ).scalars().all()
-
-    
+            {"symbol": data.symbol},
+        )
+        .scalars()
+        .all()
+    )
 
     xAxis = np.array(range(1, len(historicClosingPrices) + 1)).reshape(-1, 1)
     yAxis = np.array(historicClosingPrices)
@@ -2233,5 +2285,5 @@ def predictFutureStock(data: StockPredictRequest, db: Session = Depends(makeSess
     plt.savefig(img, format="png", bbox_inches="tight")
     img.seek(0)
     plt.close()
-    
+
     return Response(content=img.getvalue(), media_type="image/png")
